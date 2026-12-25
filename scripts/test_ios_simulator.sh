@@ -18,6 +18,7 @@ for runtime in sorted(devices, reverse=True):
             sys.exit(0)
 sys.exit("No available iPhone Simulator for the selected Xcode")
 ')
+xcrun simctl boot "$device" 2>/dev/null || true
 xcrun simctl bootstatus "$device" -b
 xcrun simctl install "$device" out/ios/simulator/PocketLeague.app
 container=$(xcrun simctl get_app_container "$device" "$bundle" data)

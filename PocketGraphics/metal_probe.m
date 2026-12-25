@@ -7,12 +7,12 @@ NSString *PocketMetalProbe(void) {
     if (!device) return @"Metal device unavailable";
     NSString *source =
         @"#include <metal_stdlib>\n"
-         "using namespace metal;\n"
-         "vertex float4 vs(uint id [[vertex_id]]) {\n"
-         "    float2 p[] = {float2(-.75,-.75),float2(0,.75),float2(.75,-.75)};\n"
-         "    return float4(p[id], 0, 1);\n"
-         "}\n"
-         "fragment float4 ps() { return float4(0, 1, 0, 1); }\n";
+        @"using namespace metal;\n"
+        @"vertex float4 vs(uint id [[vertex_id]]) {\n"
+        @"    float2 p[] = {float2(-.75,-.75),float2(0,.75),float2(.75,-.75)};\n"
+        @"    return float4(p[id], 0, 1);\n"
+        @"}\n"
+        @"fragment float4 ps() { return float4(0, 1, 0, 1); }\n";
     NSError *error = nil;
     id<MTLLibrary> library = [device newLibraryWithSource:source options:nil error:&error];
     if (!library) return [NSString stringWithFormat:@"Metal shader failed (%ld)", (long)error.code];
@@ -76,7 +76,7 @@ NSString *PocketMetalProbe(void) {
     NSString *timing = hasTiming
         ? [NSString stringWithFormat:@"%.3f ms GPU", 1000 * (commands.GPUEndTime - commands.GPUStartTime)]
         : @"GPU time unavailable";
-    return [NSString stringWithFormat:@"Metal triangle passed\nApple GPU family 8: %@\n%@ · %lu Metal bytes",
+    return [NSString stringWithFormat:@"Metal triangle passed\nPixels RGBA corner 0000ffff center 00ff00ff\nApple GPU family 8: %@\n%@ · %lu Metal bytes",
                                       [device supportsFamily:MTLGPUFamilyApple8] ? @"yes" : @"no",
                                       timing, (unsigned long)activeBytes];
 }

@@ -49,3 +49,22 @@ The PE report describes the executable format, ABI-relevant directory presence a
 - [Architecture](ARCHITECTURE.md) and [recompiler evaluation](docs/RECOMPILER_EVALUATION.md)
 - [Device compatibility](docs/IPHONE_13.md) and [performance](PERFORMANCE.md)
 - [Dependencies](DEPENDENCIES.md), [licenses](THIRD_PARTY_NOTICES.md) and [roadmap](ROADMAP.md)
+
+## iPhone 13 diagnostic run
+
+On a Mac with a compatible Xcode and Apple SDK, set `POCKET_BUNDLE_ID`, `POCKET_SIGN_IDENTITY` and `POCKET_PROVISION_PROFILE` to values from a local profile covering the phone. Run `bash scripts/build_ios.sh ipa`. The command verifies the code signature, bundle ID, iPhoneOS platform, ARM64 executable and IPA layout, then prints package size. Keep signing material on the Mac.
+
+Extract `Payload/PocketLeague.app` from `out/ios/ipa/PocketLeague.ipa` and run the commands below with a paired, unlocked iPhone 13. The app writes `pocket-diagnostic.json` with AOT and direct Metal control results, expected RGBA pixels, iOS version, a memory sample and thermal state.
+
+```sh
+mkdir -p private
+mkdir -p out/ios/ipa/install
+unzip -q out/ios/ipa/PocketLeague.ipa -d out/ios/ipa/install
+xcrun devicectl list devices
+xcrun devicectl device info details --device "<device-id>"
+xcrun devicectl device install app --device "<device-id>" out/ios/ipa/install/Payload/PocketLeague.app
+xcrun devicectl device process launch --device "<device-id>" "<bundle-id>"
+xcrun devicectl device copy from --device "<device-id>" --domain-type appDataContainer --domain-identifier "<bundle-id>" --source Documents/pocket-diagnostic.json --destination private/pocket-diagnostic.json
+```
+
+Save a screenshot and a Game Performance or Metal System Trace capture for frame timing, footprint and GPU allocations. [Device checklist](docs/IPHONE_13.md)

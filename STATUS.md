@@ -11,6 +11,18 @@
 
 ## Remaining verification
 
-The Apple SDK compile and link, signed IPA, ARM64 iOS execution, DXMT-to-Metal readback, and all iPhone measurements are pending. The current environment provides Windows x64 and no configured Mac runner or physical iPhone test connection. The GitHub Actions workflow is checked in locally and has no run result yet.
+| Gate | State |
+| --- | --- |
+| AOT fixture | Passed locally on Windows x64 and ARM64 emulation as recorded above |
+| Apple SDK compile and link | Pending macOS execution |
+| IPA packaging | Scripted, pending macOS execution |
+| IPA signing | Scripted for a local identity and profile, pending signing credentials |
+| iPhone 13 install and launch | Pending a paired device |
+| DXMT to Metal | Pending native DXMT integration and device test |
+| Rocket League executable | No authorized installation available in this workspace |
+| Free Play | Pending |
+| Sustained gameplay | Pending |
+
+This Windows environment has no configured Mac runner or physical iPhone test connection. GitHub Actions run 51865161580 failed before scheduling jobs, so it provides no Apple SDK link evidence. The iOS app exercises a direct Metal triangle control. It does not call DXMT.
 
 The Windows Rocket League executable and game data were unavailable. Its current import graph, control-flow recovery, shader compatibility, officially supported offline startup and Free Play behavior are unknown. The synthetic runtime cannot load or launch the game.

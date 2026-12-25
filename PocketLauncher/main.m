@@ -53,6 +53,22 @@
         NSUInteger available = os_proc_available_memory();
         NSString *message = [NSString stringWithFormat:@"%@\n\n%@\n\nAvailable process memory %lu MiB\nThermal state %ld",
                              cpu, metal, (unsigned long)(available >> 20), (long)info.thermalState];
+        NSArray<NSURL *> *documents = [[NSFileManager defaultManager]
+            URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask];
+        NSDictionary *record = @{
+            @"cpu": cpu,
+            @"metal": metal,
+            @"device_model": UIDevice.currentDevice.model,
+            @"ios_version": UIDevice.currentDevice.systemVersion,
+            @"available_memory_bytes": @(available),
+            @"thermal_state": @(info.thermalState),
+        };
+        NSData *json = [NSJSONSerialization dataWithJSONObject:record
+            options:NSJSONWritingPrettyPrinted error:NULL];
+        if (json && documents.count) {
+            [json writeToURL:[documents[0] URLByAppendingPathComponent:@"pocket-diagnostic.json"]
+                atomically:YES];
+        }
         dispatch_async(dispatch_get_main_queue(), ^{
             label.text = message;
             NSLog(@"%@", message);

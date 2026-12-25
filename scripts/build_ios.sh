@@ -51,7 +51,9 @@ plutil -insert CFBundleSupportedPlatforms -json "[\"$bundle_platform\"]" "$app/I
 compiler=(xcrun --sdk "$sdk" clang "${flags[@]}" -isysroot "$sysroot" -O2 -Wall -Wextra)
 "${compiler[@]}" -I PocketRuntime -c out/synthetic-v1/guest.c -o "$stage/guest.o"
 "${compiler[@]}" -I PocketRuntime -c PocketRuntime/pocket_probe.c -o "$stage/probe.o"
-"${compiler[@]}" -fobjc-arc -I PocketRuntime -I PocketGraphics +    PocketLauncher/main.m PocketGraphics/metal_probe.m "$stage/guest.o" "$stage/probe.o" +    -framework Foundation -framework UIKit -framework Metal -o "$app/PocketLeague"
+"${compiler[@]}" -fobjc-arc -I PocketRuntime -I PocketGraphics \
+    PocketLauncher/main.m PocketGraphics/metal_probe.m "$stage/guest.o" "$stage/probe.o" \
+    -framework Foundation -framework UIKit -framework Metal -o "$app/PocketLeague"
 xcrun vtool -show-build "$app/PocketLeague"
 
 if [[ "$mode" == ipa ]]; then
@@ -61,6 +63,7 @@ if [[ "$mode" == ipa ]]; then
     codesign --force --sign "$POCKET_SIGN_IDENTITY" --entitlements "$stage/entitlements.plist" "$app"
     codesign --verify --strict "$app"
     ditto -c -k --keepParent "$stage/Payload" "$stage/PocketLeague.ipa"
+    "$python" -m scripts.validate_ipa "$stage/PocketLeague.ipa" --bundle "$bundle"
     mv -f "$stage/PocketLeague.ipa" "$out/PocketLeague.ipa"
     echo "Packaged $out/PocketLeague.ipa"
 else
