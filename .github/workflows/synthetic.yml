@@ -1,0 +1,49 @@
+name: PocketLeague synthetic tests
+
+on: [push, pull_request, workflow_dispatch]
+
+permissions:
+  contents: read
+
+jobs:
+  host:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, windows-2025, macos-26]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12.10'
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - run: python -m pip install --only-binary=:all: -r requirements-build.txt
+      - run: python -m scripts.build host
+      - run: python -m unittest -v
+      - run: python -m scripts.benchmark
+      - if: runner.os == 'Windows'
+        run: python -m scripts.build_d3d11
+      - if: runner.os == 'Linux'
+        run: |
+          python -m pip install --only-binary=:all: unicorn==2.1.4
+          python -m scripts.build arm64 --cpu apple-a15
+          python -m scripts.check_arm64 out/synthetic-v1/O2/arm64-apple-a15.elf
+          python -m scripts.build ios-object
+      - if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          for xcode in /Applications/Xcode_27.3.app /Applications/Xcode_27.2.app /Applications/Xcode_27.1.app /Applications/Xcode_27.0.app; do
+            if [[ -d "$xcode/Contents/Developer" ]]; then
+              export DEVELOPER_DIR="$xcode/Contents/Developer"
+              break
+            fi
+          done
+          export POCKET_PYTHON=python
+          bash scripts/build_ios.sh device
+          bash scripts/build_ios.sh simulator
+          bash scripts/test_ios_simulator.sh

@@ -1,0 +1,13 @@
+/out/
+/private/
+__pycache__/
+.venv/
+*.exe
+*.dll
+*.obj
+*.o
+*.ipa
+*.app/
+*.mobileprovision
+*.p12
+.DS_Store
