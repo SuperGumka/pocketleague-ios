@@ -23,6 +23,6 @@
 | Free Play | Pending |
 | Sustained gameplay | Pending |
 
-This Windows environment has no configured Mac runner or physical iPhone test connection. GitHub Actions run 51865161580 failed before scheduling jobs, so it provides no Apple SDK link evidence. The iOS app exercises a direct Metal triangle control. It does not call DXMT.
+This Windows environment has no configured Mac runner or physical iPhone test connection. GitHub Actions runs 51865161580 and 51866033529 failed before scheduling jobs, so they provide no Apple SDK link evidence. Repository Actions are enabled. The pre-job failure reason remains unresolved. The iOS app exercises a direct Metal triangle control. It does not call DXMT.
 
 The Windows Rocket League executable and game data were unavailable. Its current import graph, control-flow recovery, shader compatibility, officially supported offline startup and Free Play behavior are unknown. The synthetic runtime cannot load or launch the game.
