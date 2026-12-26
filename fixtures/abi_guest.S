@@ -1,0 +1,47 @@
+.intel_syntax noprefix
+.text
+.globl pocket_abi_entry
+pocket_abi_entry:
+    push rbx
+    sub rsp, 64
+    mov rbx, rcx
+    mov rax, [rsp + 112]
+    mov [rsp + 32], rax
+    mov rax, [rsp + 120]
+    mov [rsp + 40], rax
+    mov rax, [rsp + 128]
+    mov [rsp + 48], rax
+    lea rax, [rip + abi_nested]
+    call rax
+    cvttsd2si rax, xmm0
+    add rax, rbx
+    add rsp, 64
+    pop rbx
+    ret
+
+abi_nested:
+    sub rsp, 56
+    mov rax, [rsp + 96]
+    mov [rsp + 32], rax
+    mov rax, [rsp + 104]
+    mov [rsp + 40], rax
+    mov rax, [rsp + 112]
+    mov [rsp + 48], rax
+    lea rax, [rip + abi_service]
+    call rax
+    add rsp, 56
+    ret
+
+abi_service:
+#ifdef POCKET_NATIVE_REFERENCE
+    mov r10, rsp
+    and r10d, 15
+    cmp r10d, 8
+    jne abi_bad_alignment
+    mov [rsp + 8], rcx
+    mov [rsp + 32], r9
+    jmp pocket_abi_callback
+abi_bad_alignment:
+    pxor xmm0, xmm0
+#endif
+    ret

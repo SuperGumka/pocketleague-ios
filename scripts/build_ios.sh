@@ -3,6 +3,7 @@ set -euo pipefail
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 cd "$root"
+export POCKET_SYNTHETIC_BUILD_DIR="$root/out/synthetic-v1"
 mode=${1:-device}
 bundle=${POCKET_BUNDLE_ID:-org.pocketleague.synthetic}
 python=${POCKET_PYTHON:-python3}
@@ -45,6 +46,7 @@ if [[ "${sdk_version%%.*}" -lt "${minimum_ios%%.*}" ]]; then
     exit 1
 fi
 "$python" -m scripts.build prepare
+signed_identity=$("$python" -m scripts.signed_aot prepare)
 
 out="out/ios/$mode"
 mkdir -p "$out"
@@ -55,6 +57,9 @@ mkdir -p "$app"
 "$python" -m scripts.ios_plist "$app/Info.plist" "$bundle"
 plutil -insert CFBundleSupportedPlatforms -json "[\"$bundle_platform\"]" "$app/Info.plist"
 plutil -replace MinimumOSVersion -string "$minimum_ios" "$app/Info.plist"
+plutil -insert PocketSignedAOTIdentity -string "$signed_identity" "$app/Info.plist"
+plutil -insert PocketSignedAOTSDK -string "$sdk $sdk_version" "$app/Info.plist"
+plutil -insert PocketSignedAOTSource -string "$(git rev-parse HEAD)" "$app/Info.plist"
 
 link_flags=(-framework Foundation -framework UIKit -framework Metal)
 if [[ -n "$dxmt" ]]; then
@@ -83,9 +88,13 @@ if [[ -n "$dxmt" ]]; then
     guest_objects+=("$stage/dxmt-guest.o")
 fi
 "${compiler[@]}" -I PocketRuntime -c PocketRuntime/pocket_probe.c -o "$stage/probe.o"
+"${compiler[@]}" -I fixtures -c out/synthetic-v1/signed-ios/signed.c -o "$stage/signed-guest.o"
+"$python" -m scripts.signed_aot verify object "$stage/signed-guest.o"
+"${compiler[@]}" -I fixtures -c PocketRuntime/signed_probe.c -o "$stage/signed-probe.o"
 "${compiler[@]}" -fobjc-arc -I PocketRuntime -I PocketGraphics \
     PocketLauncher/main.m PocketGraphics/metal_probe.m "${guest_objects[@]}" "$stage/probe.o" \
-    "${link_flags[@]}" -o "$app/PocketLeague"
+    "$stage/signed-guest.o" "$stage/signed-probe.o" "${link_flags[@]}" -o "$app/PocketLeague"
+"$python" -m scripts.signed_aot verify executable "$app/PocketLeague"
 xcrun vtool -show-build "$app/PocketLeague"
 
 if [[ "$mode" == ipa ]]; then

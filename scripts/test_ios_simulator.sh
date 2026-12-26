@@ -31,6 +31,7 @@ for (( attempt=0; attempt<30; attempt++ )); do
         cat "$container/tmp/$result"
         printf '\n'
         [[ $(cat "$container/tmp/$result") == "ARM64 AOT passed 125 cases" ]]
+        "$python" -m scripts.check_signed_aot_report --platform simulator "$container/tmp/$result.signed.json"
         exit
     fi
     sleep 1

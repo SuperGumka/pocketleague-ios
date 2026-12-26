@@ -2,11 +2,13 @@
 #import <os/proc.h>
 #import "metal_probe.h"
 #include "pocket_probe.h"
+#include "signed_probe.h"
+#import <TargetConditionals.h>
+#import <sys/sysctl.h>
 #if POCKET_DXMT
 #include "dxmt_probe.h"
 #import <Metal/Metal.h>
 #import <mach/mach.h>
-#import <sys/sysctl.h>
 #endif
 
 #if POCKET_DXMT
@@ -34,6 +36,7 @@ static NSDictionary *PocketProcessMemory(void) {
     if (task_info(mach_task_self(), TASK_VM_INFO, (task_info_t)&vm, &count) != KERN_SUCCESS) return nil;
     return @{@"process_footprint_bytes": @(vm.phys_footprint)};
 }
+#endif
 
 static NSString *PocketHardwareModel(void) {
     char model[128] = {0};
@@ -44,6 +47,40 @@ static NSString *PocketHardwareModel(void) {
     return UIDevice.currentDevice.model;
 }
 
+static NSDictionary *PocketSignedReport(void) {
+    NSBundle *bundle = NSBundle.mainBundle;
+    NSString *expected = [bundle objectForInfoDictionaryKey:@"PocketSignedAOTIdentity"];
+    if (![expected isKindOfClass:NSString.class]) expected = nil;
+    PocketSignedResult result = pocket_run_signed_probe(POCKET_LINKED_AOT, expected.UTF8String);
+    NSMutableArray *cases = [NSMutableArray array];
+    if (result.identity_verified) {
+        for (unsigned i = 0; i < POCKET_SIGNED_CASES; ++i) {
+            PocketSignedCase observed = result.cases[i];
+            [cases addObject:@{
+                @"a": @(observed.a), @"b": @(observed.b), @"d": @(observed.d),
+                @"e": @(observed.e), @"f": @(observed.f), @"calls": @(observed.calls),
+                @"pointers_verified": @(observed.pointers_verified != 0),
+                @"bridge_status": @(observed.bridge_status),
+                @"result": [NSString stringWithFormat:@"%016llx", (unsigned long long)observed.result]
+            }];
+        }
+    }
+    return @{
+        @"schema_version": @1, @"status": @(result.status),
+        @"execution": @"linked-aot", @"architecture": @"arm64",
+        @"platform": TARGET_OS_SIMULATOR ? @"simulator" : @"iphoneos",
+        @"hardware_model": PocketHardwareModel(), @"ios": UIDevice.currentDevice.systemVersion,
+        @"app_build": [bundle objectForInfoDictionaryKey:@"CFBundleVersion"] ?: @"",
+        @"source_revision": [bundle objectForInfoDictionaryKey:@"PocketSignedAOTSource"] ?: @"",
+        @"sdk": [bundle objectForInfoDictionaryKey:@"PocketSignedAOTSDK"] ?: @"",
+        @"fixture_sha256": @(pocket_signed_aot_identity), @"expected_sha256": expected ?: @"",
+        @"identity_verified": @(result.identity_verified != 0),
+        @"jit_used": @NO, @"dynamic_executable_mapping": @NO, @"fallback_used": @NO,
+        @"cases": cases
+    };
+}
+
+#if POCKET_DXMT
 static NSString *RunAndSaveDXMT(NSURL *documents) {
     NSBundle *bundle = NSBundle.mainBundle;
     NSData *vs = [NSData dataWithContentsOfURL:[bundle URLForResource:@"triangle.vs" withExtension:@"dxbc"]];
@@ -241,6 +278,10 @@ static void PocketAppendLoadSample(const PocketDXMTLoadSample *sample, void *con
     [NSLayoutConstraint activateConstraints:constraints];
 
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        NSDictionary *signedReport = PocketSignedReport();
+        NSData *signedJSON = [NSJSONSerialization dataWithJSONObject:signedReport
+            options:NSJSONWritingPrettyPrinted error:NULL];
+        BOOL signedPassed = [signedReport[@"status"] isEqual:@"passed"];
         unsigned failed = pocket_selftest();
         NSString *cpu = failed
             ? [NSString stringWithFormat:@"ARM64 AOT failed at case %u", failed]
@@ -248,6 +289,7 @@ static void PocketAppendLoadSample(const PocketDXMTLoadSample *sample, void *con
         NSString *resultName = NSProcessInfo.processInfo.environment[@"POCKET_SIMULATOR_RESULT"];
         if ([resultName hasPrefix:@"pocket-selftest-"] && ![resultName containsString:@"/"]) {
             NSString *path = [NSTemporaryDirectory() stringByAppendingPathComponent:resultName];
+            [signedJSON writeToFile:[path stringByAppendingString:@".signed.json"] atomically:YES];
             [cpu writeToFile:path atomically:YES encoding:NSUTF8StringEncoding error:NULL];
         }
         NSString *metal = PocketMetalProbe();
@@ -261,6 +303,14 @@ static void PocketAppendLoadSample(const PocketDXMTLoadSample *sample, void *con
             cpu, metal, (unsigned long)(available >> 20), (long)info.thermalState];
         NSArray<NSURL *> *documents = [[NSFileManager defaultManager]
             URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask];
+        if (documents.count) {
+            [signedJSON writeToURL:[documents[0] URLByAppendingPathComponent:@"pocket-signed-aot-report.json"]
+                atomically:YES];
+        }
+        NSString *signedStatus = signedPassed ? @"Linked AOT ABI passed" :
+            [NSString stringWithFormat:@"Linked AOT ABI failed (%@)", signedReport[@"status"]];
+        NSLog(@"%@", signedStatus);
+        message = [NSString stringWithFormat:@"%@\n\n%@", signedStatus, message];
         NSDictionary *record = @{
             @"cpu": cpu,
             @"metal": metal,
