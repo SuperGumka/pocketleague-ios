@@ -42,6 +42,21 @@ headers="$madeira/dxmt/include"
 obj="$root/out/dxmt-ios/frontend"
 mkdir -p "$obj"
 sdk=$(xcrun --sdk iphoneos --show-sdk-path)
+# The native KMT implementation rejects opening an NT handle by name.
+# Keep the Windows handle cleanup call in the platform where it is declared.
+python3 - "$src/d3d11/d3d11_texture_device.cpp" <<'PY'
+from pathlib import Path
+import sys
+
+path = Path(sys.argv[1])
+source = path.read_text()
+call = "  CloseHandle(openFromName.hNtHandle);"
+guarded = f"#ifdef _WIN32\n{call}\n#endif"
+if guarded not in source:
+    if source.count(call) != 1:
+        raise SystemExit("Expected one CloseHandle call in the pinned DXMT texture source")
+    path.write_text(source.replace(call, guarded))
+PY
 args=(-target arm64-apple-ios18.0 -isysroot "$sdk" -std=c++20 -O2 -fblocks
     -DDXMT_NATIVE=1 -DDXMT_MADEIRA=1 -DDXMT_IOS=1 -DDXMT_PAGE_SIZE=4096 -DNOMINMAX
     -I"$headers" -I"$headers/native/windows" -I"$headers/native/directx"
