@@ -112,12 +112,28 @@ for form in rip base; do
     guest_objects+=("$stage/indirect-$form.o")
 done
 "${compiler[@]}" -I fixtures -c PocketRuntime/indirect_probe.c -o "$stage/indirect-probe.o"
+gap_symbols=()
+for form in fp callback unwind; do
+    identity=$("$python" -m scripts.check_abi_gap --prepare "$form")
+    plutil -insert "PocketGapIdentity-$form" -string "$identity" "$app/Info.plist"
+    "${compiler[@]}" -I PocketRuntime -funwind-tables -fno-optimize-sibling-calls \
+        -c "out/synthetic-v1/abi-gaps/$form/lifted.c" -o "$stage/gap-$form.o"
+    symbols=(--symbol "_pocket_gap_${form}_entry" --symbol "_pocket_gap_${form}_identity")
+    if [[ "$form" == callback ]]; then symbols+=(--symbol _pocket_gap_guest_entry); fi
+    "$python" -m scripts.signed_aot verify object "$stage/gap-$form.o" "${symbols[@]}"
+    gap_symbols+=("${symbols[@]}")
+    guest_objects+=("$stage/gap-$form.o")
+done
+"${compiler[@]}" -DPOCKET_GAP_APPLE_WALK=1 -ffp-contract=off -funwind-tables \
+    -fno-optimize-sibling-calls -c PocketRuntime/gap_probe.c -o "$stage/gap-probe.o"
 "$python" -m scripts.large_aot apple-link "$stage/large/metrics.json" \
     "${compiler[@]}" -fobjc-arc -I PocketRuntime -I PocketGraphics -I fixtures \
     PocketLauncher/main.m PocketGraphics/metal_probe.m "${guest_objects[@]}" "$stage/probe.o" \
-    "$stage/signed-guest.o" "$stage/signed-probe.o" "$stage/indirect-probe.o" "${link_flags[@]}" -o "$app/PocketLeague"
+    "$stage/signed-guest.o" "$stage/signed-probe.o" "$stage/indirect-probe.o" "$stage/gap-probe.o" \
+    "${link_flags[@]}" -o "$app/PocketLeague"
 "$python" -m scripts.signed_aot verify executable "$app/PocketLeague"
 "$python" -m scripts.signed_aot verify executable "$app/PocketLeague" "${indirect_symbols[@]}"
+"$python" -m scripts.signed_aot verify executable "$app/PocketLeague" "${gap_symbols[@]}"
 xcrun vtool -show-build "$app/PocketLeague"
 
 if [[ "$mode" == ipa ]]; then

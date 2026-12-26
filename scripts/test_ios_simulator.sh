@@ -34,6 +34,8 @@ for (( attempt=0; attempt<30; attempt++ )); do
         "$python" -m scripts.check_signed_aot_report --platform simulator "$container/tmp/$result.signed.json"
         "$python" -m scripts.check_indirect_aot_report --platform simulator \
             --manifest out/ios/simulator/PocketLeague.app/Info.plist "$container/tmp/$result.indirect.json"
+        "$python" -m scripts.check_abi_gap_report --platform simulator \
+            --manifest out/ios/simulator/PocketLeague.app/Info.plist "$container/tmp/$result.gaps.json"
         "$python" -m scripts.check_large_aot_report --platform simulator "$container/tmp/$result.large.json"
         exit
     fi

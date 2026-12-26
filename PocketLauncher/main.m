@@ -4,6 +4,7 @@
 #include "pocket_probe.h"
 #include "signed_probe.h"
 #include "indirect_probe.h"
+#include "gap_probe.h"
 #import <TargetConditionals.h>
 #import <sys/sysctl.h>
 #import <mach/mach.h>
@@ -84,6 +85,65 @@ static NSDictionary *PocketSignedReport(void) {
         @"identity_verified": @(result.identity_verified != 0),
         @"jit_used": @NO, @"dynamic_executable_mapping": @NO, @"fallback_used": @NO,
         @"cases": cases
+    };
+}
+
+static NSString *PocketGapDoubleBits(double value) {
+    union { double floating; uint64_t bits; } word = {.floating = value};
+    return [NSString stringWithFormat:@"%016llx", (unsigned long long)word.bits];
+}
+
+static NSDictionary *PocketGapReport(void) {
+    NSBundle *bundle = NSBundle.mainBundle;
+    NSArray<NSString *> *keys = @[@"fp", @"callback", @"unwind"];
+    const char *identities[] = {pocket_gap_fp_identity, pocket_gap_callback_identity, pocket_gap_unwind_identity};
+    NSMutableDictionary *fixtures = [NSMutableDictionary dictionary];
+    NSMutableArray *errors = [NSMutableArray array];
+    for (unsigned i = 0; i < keys.count; ++i) {
+        NSString *actual = @(identities[i]);
+        NSString *expected = [bundle objectForInfoDictionaryKey:[@"PocketGapIdentity-" stringByAppendingString:keys[i]]];
+        if (![expected isKindOfClass:NSString.class]) expected = nil;
+        if (![actual isEqualToString:expected]) [errors addObject:[keys[i] stringByAppendingString:@" identity mismatch"]];
+        fixtures[keys[i]] = actual;
+    }
+    BOOL invoked = errors.count == 0;
+    PocketGapResult result = {0};
+    if (invoked) {
+        result = pocket_run_gaps(0);
+        if (result.errors & 1) [errors addObject:@"floating-point ABI mismatch"];
+        if (result.errors & 2) [errors addObject:@"host-to-guest callback mismatch"];
+        if (result.errors & 4) [errors addObject:@"unwind evidence mismatch"];
+    }
+    return @{
+        @"schema_version": @1, @"status": errors.count ? @"failed" : @"passed", @"errors": errors,
+        @"unavailable": invoked ? @[] : @[@"fixture execution"],
+        @"platform": TARGET_OS_SIMULATOR ? @"simulator" : @"iphoneos",
+        @"architecture": @"arm64", @"hardware_model": PocketHardwareModel(),
+        @"ios": UIDevice.currentDevice.systemVersion,
+        @"app_build": [bundle objectForInfoDictionaryKey:@"CFBundleVersion"] ?: @"",
+        @"source_revision": [bundle objectForInfoDictionaryKey:@"PocketSignedAOTSource"] ?: @"",
+        @"sdk": [bundle objectForInfoDictionaryKey:@"PocketSignedAOTSDK"] ?: @"",
+        @"optimization": @"O2", @"execution": @"linked-aot", @"fixtures": fixtures,
+        @"jit_used": @NO, @"dynamic_executable_mapping": @NO, @"fallback_used": @NO,
+        @"fp": @{
+            @"integer_argument": @(result.fp_a), @"pointer_value": @(result.fp_pointer_value),
+            @"fp_argument_bits": @[PocketGapDoubleBits(result.fp_b), PocketGapDoubleBits(result.fp_d)],
+            @"expected": @5.25, @"observed": @(result.fp_return), @"bridge_calls": @(result.fp_calls)
+        },
+        @"callback": @{
+            @"seeds": @[@(result.callback_seed[0]), @(result.callback_seed[1])],
+            @"pointer_values": @[@(result.callback_pointer_value[0]), @(result.callback_pointer_value[1])],
+            @"expected": @[@26, @(-81)], @"observed": @[@(result.callback_return[0]), @(result.callback_return[1])],
+            @"bridge_calls": @(result.callback_bridge_calls), @"guest_invocations": @(result.callback_invocations)
+        },
+        @"unwind": @{
+            @"format": @"UWOP_ALLOC_SMALL", @"allocation_bytes": @(result.guest_frame_bytes),
+            @"expected_guest_rip": @(POCKET_GAP_CALLER_RIP), @"guest_rip": @(result.guest_rip),
+            @"expected_guest_rsp_offset": @64, @"guest_rsp_offset": @(result.guest_rsp),
+            @"bridge_calls": @(result.unwind_calls), @"native_entry_seen": @((BOOL)result.native_entry_seen),
+            @"native_caller_seen": @((BOOL)result.native_caller_seen),
+            @"native_step_bytes": @(result.native_step_bytes)
+        }
     };
 }
 
@@ -372,6 +432,9 @@ static void PocketAppendLoadSample(const PocketDXMTLoadSample *sample, void *con
         NSDictionary *indirectReport = PocketIndirectReport();
         NSData *indirectJSON = [NSJSONSerialization dataWithJSONObject:indirectReport
             options:NSJSONWritingPrettyPrinted error:NULL];
+        NSDictionary *gapReport = PocketGapReport();
+        NSData *gapJSON = [NSJSONSerialization dataWithJSONObject:gapReport
+            options:NSJSONWritingPrettyPrinted error:NULL];
 #if POCKET_LARGE_AOT
         NSDictionary *largeReport = PocketLargeAOTReport();
         NSData *largeJSON = [NSJSONSerialization dataWithJSONObject:largeReport
@@ -398,6 +461,8 @@ static void PocketAppendLoadSample(const PocketDXMTLoadSample *sample, void *con
                 atomically:YES];
             [indirectJSON writeToURL:[documents[0] URLByAppendingPathComponent:@"pocket-indirect-aot-report.json"]
                 atomically:YES];
+            [gapJSON writeToURL:[documents[0] URLByAppendingPathComponent:@"pocket-abi-gap-report.json"]
+                atomically:YES];
         }
         NSString *signedStatus = signedPassed ? @"Linked AOT ABI passed" :
             [NSString stringWithFormat:@"Linked AOT ABI failed (%@)", signedReport[@"status"]];
@@ -419,6 +484,11 @@ static void PocketAppendLoadSample(const PocketDXMTLoadSample *sample, void *con
         NSLog(@"%@", largeStatus);
         message = [NSString stringWithFormat:@"%@\n%@", largeStatus, message];
 #endif
+        NSString *gapStatus = [gapReport[@"status"] isEqual:@"passed"]
+            ? @"Linked ABI gaps passed"
+            : [NSString stringWithFormat:@"Linked ABI gaps failed: %@", gapReport[@"errors"]];
+        NSLog(@"%@", gapStatus);
+        message = [NSString stringWithFormat:@"%@\n%@", gapStatus, message];
         NSDictionary *record = @{
             @"cpu": cpu,
             @"metal": metal,
@@ -445,6 +515,7 @@ static void PocketAppendLoadSample(const PocketDXMTLoadSample *sample, void *con
                 NSString *simulatorResult = visible ? cpu : @"Diagnostic label is not attached to a visible window";
                 [signedJSON writeToFile:[path stringByAppendingString:@".signed.json"] atomically:YES];
                 [indirectJSON writeToFile:[path stringByAppendingString:@".indirect.json"] atomically:YES];
+                [gapJSON writeToFile:[path stringByAppendingString:@".gaps.json"] atomically:YES];
 #if POCKET_LARGE_AOT
                 [largeJSON writeToFile:[path stringByAppendingString:@".large.json"] atomically:YES];
 #endif

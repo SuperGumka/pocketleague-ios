@@ -109,7 +109,7 @@ def main():
         validate(report, args.platform, manifest)
     except (ValueError, OSError, KeyError, zipfile.BadZipFile, plistlib.InvalidFileException) as exc:
         parser.exit(1, f"Indirect AOT report failed: {exc}\n")
-    print(f"Linked indirect AOT verified on {args.platform}: RIP 324, base −64, invalid target rejected")
+    print(f"Linked indirect AOT verified on {args.platform}: RIP 324, base -64, invalid target rejected")
 
 
 if __name__ == "__main__":
