@@ -21,7 +21,7 @@ typedef struct PocketDXMTResult {
 #ifdef __cplusplus
 extern "C" {
 #endif
-PocketDXMTResult PocketRunDXMT(const void *vs, size_t vs_size, const void *ps, size_t ps_size);
+PocketDXMTResult PocketRunDXMT(void *metal_device, const void *vs, size_t vs_size, const void *ps, size_t ps_size);
 #ifdef __cplusplus
 }
 #endif

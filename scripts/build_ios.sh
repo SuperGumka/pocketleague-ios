@@ -69,7 +69,7 @@ if [[ -n "$dxmt" ]]; then
     link_flags+=(-DPOCKET_DXMT=1 "$dxmt/frontend/libPocketDXMT.a"
         "$dxmt/Madeira/app/Madeira/libdxmt_combined.a" -Wl,-dead_strip
         -lc++ -lsqlite3 -lz -framework MetalFX -framework QuartzCore
-        -framework IOSurface -framework CoreGraphics -framework ColorSync)
+        -framework IOSurface -framework CoreGraphics)
 fi
 
 compiler=(xcrun --sdk "$sdk" clang "${flags[@]}" -isysroot "$sysroot" -O2 -Wall -Wextra)

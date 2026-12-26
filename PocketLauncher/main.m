@@ -4,6 +4,7 @@
 #include "pocket_probe.h"
 #if POCKET_DXMT
 #include "dxmt_probe.h"
+#import <Metal/Metal.h>
 #include <mach/mach.h>
 #endif
 
@@ -28,7 +29,8 @@ static NSString *RunAndSaveDXMT(NSURL *documents) {
     NSData *json = [NSJSONSerialization dataWithJSONObject:report options:NSJSONWritingPrettyPrinted error:NULL];
     [json writeToURL:url atomically:YES];
 
-    PocketDXMTResult result = PocketRunDXMT(vs.bytes, vs.length, ps.bytes, ps.length);
+    __attribute__((objc_precise_lifetime)) id<MTLDevice> metal = MTLCreateSystemDefaultDevice();
+    PocketDXMTResult result = PocketRunDXMT((__bridge void *)metal, vs.bytes, vs.length, ps.bytes, ps.length);
     report[@"status"] = result.passed ? @"passed" : @"failed";
     report[@"stage"] = @(result.stage);
     report[@"hresult"] = [NSString stringWithFormat:@"0x%08x", (unsigned)result.hresult];

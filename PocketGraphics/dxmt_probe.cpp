@@ -1,13 +1,67 @@
 #include "dxmt_probe.h"
 
-#include "config/config.hpp"
 #include "d3d11_device.hpp"
+#include "dxgi_object.hpp"
 #include <cstring>
 
 namespace dxmt {
-Com<IMTLDXGIAdapter> CreateAdapter(WMT::Device, IDXGIFactory2 *, Config &);
 extern "C" HRESULT WINAPI D3D11CoreCreateDevice(IDXGIFactory *, IDXGIAdapter *, UINT,
     const D3D_FEATURE_LEVEL *, UINT, ID3D11Device **);
+}
+
+namespace {
+// A local Metal adapter for this offscreen probe. DXMT owns the D3D11 device and context.
+class HeadlessAdapter final : public dxmt::MTLDXGIObject<IMTLDXGIAdapter> {
+public:
+    explicit HeadlessAdapter(WMT::Device device) : device_(device) {}
+
+    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID id, void **out) override {
+        if (!out) return E_POINTER;
+        *out = nullptr;
+        if (id != __uuidof(IUnknown) && id != __uuidof(IDXGIObject) &&
+            id != __uuidof(IDXGIAdapter) && id != __uuidof(IDXGIAdapter1) &&
+            id != __uuidof(IDXGIAdapter2) && id != __uuidof(IDXGIAdapter3) &&
+            id != __uuidof(IDXGIAdapter4) && id != __uuidof(IMTLDXGIAdapter))
+            return E_NOINTERFACE;
+        *out = dxmt::ref(static_cast<IMTLDXGIAdapter *>(this));
+        return S_OK;
+    }
+
+    WMT::Device STDMETHODCALLTYPE GetMTLDevice() override { return device_; }
+    D3DKMT_HANDLE STDMETHODCALLTYPE GetLocalD3DKMT() override { return 0; }
+    HRESULT STDMETHODCALLTYPE GetParent(REFIID, void **out) override {
+        if (!out) return E_POINTER;
+        *out = nullptr;
+        return E_NOINTERFACE;
+    }
+    HRESULT STDMETHODCALLTYPE EnumOutputs(UINT, IDXGIOutput **out) override {
+        if (!out) return E_POINTER;
+        *out = nullptr;
+        return DXGI_ERROR_NOT_FOUND;
+    }
+    HRESULT STDMETHODCALLTYPE GetDesc(DXGI_ADAPTER_DESC *) override { return E_NOTIMPL; }
+    HRESULT STDMETHODCALLTYPE GetDesc1(DXGI_ADAPTER_DESC1 *) override { return E_NOTIMPL; }
+    HRESULT STDMETHODCALLTYPE GetDesc2(DXGI_ADAPTER_DESC2 *) override { return E_NOTIMPL; }
+    HRESULT STDMETHODCALLTYPE GetDesc3(DXGI_ADAPTER_DESC3 *) override { return E_NOTIMPL; }
+    HRESULT STDMETHODCALLTYPE CheckInterfaceSupport(REFGUID, LARGE_INTEGER *) override { return E_NOINTERFACE; }
+    HRESULT STDMETHODCALLTYPE RegisterHardwareContentProtectionTeardownStatusEvent(HANDLE, DWORD *) override {
+        return E_NOTIMPL;
+    }
+    void STDMETHODCALLTYPE UnregisterHardwareContentProtectionTeardownStatus(DWORD) override {}
+    HRESULT STDMETHODCALLTYPE QueryVideoMemoryInfo(UINT, DXGI_MEMORY_SEGMENT_GROUP, DXGI_QUERY_VIDEO_MEMORY_INFO *) override {
+        return E_NOTIMPL;
+    }
+    HRESULT STDMETHODCALLTYPE SetVideoMemoryReservation(UINT, DXGI_MEMORY_SEGMENT_GROUP, UINT64) override {
+        return E_NOTIMPL;
+    }
+    HRESULT STDMETHODCALLTYPE RegisterVideoMemoryBudgetChangeNotificationEvent(HANDLE, DWORD *) override {
+        return E_NOTIMPL;
+    }
+    void STDMETHODCALLTYPE UnregisterVideoMemoryBudgetChangeNotification(DWORD) override {}
+
+private:
+    WMT::Device device_;
+};
 }
 
 // The pinned winemetal table includes this D3D12 service. This app ships only D3D11.
@@ -15,7 +69,11 @@ extern "C" int madeira_ir_convert(void *) {
     return static_cast<int32_t>(0xc0000002u); // STATUS_NOT_IMPLEMENTED
 }
 
-PocketDXMTResult PocketRunDXMT(const void *vs_bytes, size_t vs_size, const void *ps_bytes, size_t ps_size) {
+// A standalone native probe has no Wine WoW64 guest arena.
+extern "C" unsigned long ios_wow_base() { return 0; }
+
+PocketDXMTResult PocketRunDXMT(void *metal_device, const void *vs_bytes, size_t vs_size,
+                            const void *ps_bytes, size_t ps_size) {
     using dxmt::Com;
     PocketDXMTResult result = {};
     result.stage = "load DXBC";
@@ -30,13 +88,14 @@ PocketDXMTResult PocketRunDXMT(const void *vs_bytes, size_t vs_size, const void 
     if (FAILED(result.hresult)) return result; \
 } while (false)
 
-    result.stage = "enumerate Metal adapters through DXMT";
-    auto adapters = WMT::CopyAllDevices();
-    if (!adapters || adapters.count() == 0) {
+    result.stage = "select local Metal device";
+    if (!metal_device) {
         result.hresult = E_FAIL;
         return result;
     }
-    auto adapter = dxmt::CreateAdapter(adapters.object(0), nullptr, dxmt::Config::getInstance());
+    WMT::Device local;
+    local.handle = reinterpret_cast<obj_handle_t>(metal_device);
+    auto adapter = Com<HeadlessAdapter>::transfer(new HeadlessAdapter(local));
     Com<ID3D11Device> device;
     const D3D_FEATURE_LEVEL level = D3D_FEATURE_LEVEL_11_0;
     CHECK("DXMT D3D11CoreCreateDevice", dxmt::D3D11CoreCreateDevice(nullptr, adapter.ptr(), 0, &level, 1, &device));
