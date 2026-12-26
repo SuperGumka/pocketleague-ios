@@ -102,7 +102,8 @@ def main():
             manifest = plistlib.loads(args.manifest.read_bytes())
         if not isinstance(manifest, dict):
             raise ValueError("invalid IPA manifest")
-        validate(json.loads(args.report.read_text(encoding="utf-8-sig")), args.platform, manifest)
+        report = json.loads(args.report.read_text(encoding="utf-8-sig"))
+        validate(report, args.platform, manifest)
     except (ValueError, KeyError, OSError, zipfile.BadZipFile, plistlib.InvalidFileException) as exc:
         parser.exit(1, f"ABI gap report failed: {exc}\n")
     print(f"Linked ABI gaps verified on {args.platform}: FP 5.25, callbacks 26/-81,"
