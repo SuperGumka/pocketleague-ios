@@ -36,7 +36,7 @@ typedef struct PocketDXMTLoadSample {
     uint64_t metal_allocation_bytes;
     int32_t hresult;
     char stage[96];
-};
+} PocketDXMTLoadSample;
 
 typedef void (*PocketDXMTLoadSampleCallback)(const PocketDXMTLoadSample *, void *);
 typedef struct PocketDXMTLoadConfig {

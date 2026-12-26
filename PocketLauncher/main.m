@@ -11,9 +11,9 @@
 
 #if POCKET_DXMT
 static NSString *PocketISO8601Now(void) {
-    static ISO8601DateFormatter *formatter;
+    static NSISO8601DateFormatter *formatter;
     static dispatch_once_t once;
-    dispatch_once(&once, ^{ formatter = [ISO8601DateFormatter new]; });
+    dispatch_once(&once, ^{ formatter = [NSISO8601DateFormatter new]; });
     return [formatter stringFromDate:[NSDate date]];
 }
 
