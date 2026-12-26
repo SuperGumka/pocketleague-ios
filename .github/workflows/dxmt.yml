@@ -62,19 +62,31 @@ jobs:
           path: out/d3d11
       - name: Fetch pinned Madeira and DXMT
         run: bash scripts/build_dxmt_ios.sh fetch
+      - name: Compile the D3D11 frontend and probe
+        run: bash scripts/build_dxmt_ios.sh frontend
       - name: Identify Apple SDK for cache
         id: sdk
         run: |
           xcodebuild -version
           echo "build=$(xcrun --sdk iphoneos --show-sdk-build-version)" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+      - uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        id: llvm-cache
         with:
           path: |
             out/dxmt-ios/Madeira/toolchains/llvm-ios-build
             out/dxmt-ios/Madeira/toolchains/llvm-project
-          key: pocket-dxmt-llvm15-ios-${{ steps.sdk.outputs.build }}-${{ hashFiles('scripts/build_dxmt_ios.sh') }}
-      - name: Build native DXMT and D3D11
-        run: bash scripts/build_dxmt_ios.sh
+          key: pocket-dxmt-llvm15-ios-${{ steps.sdk.outputs.build }}-34a2c9c
+      - name: Build iOS LLVM
+        run: bash scripts/build_dxmt_ios.sh llvm
+      - uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        if: steps.llvm-cache.outputs.cache-hit != 'true'
+        with:
+          path: |
+            out/dxmt-ios/Madeira/toolchains/llvm-ios-build
+            out/dxmt-ios/Madeira/toolchains/llvm-project
+          key: ${{ steps.llvm-cache.outputs.cache-primary-key }}
+      - name: Build native DXMT Metal backend
+        run: bash scripts/build_dxmt_ios.sh backend
       - name: Link and package the iPhone app
         run: bash scripts/build_ios.sh sideload
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1

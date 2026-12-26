@@ -20,6 +20,8 @@ Retain O2 as the baseline. Compare O2, O3, size optimization and ThinLTO on-devi
 
 The user-supplied iOS 27.3 diagnostic reports one 64 × 64 direct Metal draw with a 0.187 ms GPU command-buffer interval and 442,368 bytes of Metal allocation. It reports 2,190,408,056 bytes of available process memory and thermal state 0. These are point samples from the diagnostic app. The record has no process footprint, repeated frame timing, or DXMT workload.
 
+The DXMT diagnostic checks the same triangle pixels with zero channel tolerance. If the draw reaches readback, its report can sample Metal allocations through the DXMT device, along with process footprint and thermal state. DXMT GPU timing and physical device results are pending.
+
 - Initial goal is stable 30 FPS offline Free Play at roughly 1280 × 720 internal resolution, correct audio, physics and controller behavior, and no memory termination over 30 minutes. Frame budget is about 33.3 ms.
 - Long-term goal is sustained 60 FPS with acceptable quality and thermal behavior. Frame budget is about 16.7 ms.
 - Capture average FPS, p50/p95/p99 frame times, CPU and GPU time, peak footprint, Metal allocations and thermal transitions. Note OS, build, render scale, device preset, ambient temperature and whether the shader cache was cold.

@@ -11,3 +11,7 @@ Original project files are covered by [the MIT license](LICENSE). The fixture as
 | [Windows SDK](https://developer.microsoft.com/windows/downloads/windows-sdk/) and [Xcode](https://developer.apple.com/xcode/) | Local SDK and operating-system APIs | Microsoft and Apple terms, respectively |
 
 These are installed separately. Retain the accompanying notices when distributing any third-party tool or redistributable runtime component. The review references in [DEPENDENCIES.md](DEPENDENCIES.md) informed the design. PocketLeague does not include their source code. Rocket League and its game content belong to their respective owners.
+
+## DXMT diagnostic build
+
+The optional iPhone DXMT build fetches [DXMT at 894091fc](https://github.com/camhoc/dxmt/tree/894091fc2525a7f3efb711a8f49a7ba0529c0d03) and [Madeira build sources at 34a2c9c](https://github.com/willfaust/Madeira/tree/34a2c9c2a8f7b9a4b19b4cd5fa70ac84d80fa9c8). It uses the forks' original license notices and LLVM 15.0.7. The IPA includes the DXMT notices under `DXMT-Licenses`. The pinned upstream revisions and this repository's build scripts identify the corresponding sources. The original PocketLeague code retains its MIT license.

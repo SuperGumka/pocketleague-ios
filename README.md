@@ -39,6 +39,12 @@ python -m scripts.build_d3d11
 
 For manual builds on a Mac, `bash scripts/build_ios.sh sideload` produces the same IPA layout. The `ipa` mode signs locally using `POCKET_BUNDLE_ID`, `POCKET_SIGN_IDENTITY`, and `POCKET_PROVISION_PROFILE`.
 
+## DXMT iPhone diagnostic
+
+The [DXMT workflow](https://github.com/SuperGumka/pocketleague-ios/actions/workflows/dxmt.yml) exports the triangle's DXBC shaders on Windows and attempts the native DXMT build on Xcode. A completed upload appears as **PocketLeague-DXMT-iPhone**. Follow the Windows sideloading steps above with that IPA. Send the run link, a screenshot, and **Files → On My iPhone → PocketLeague → pocket-dxmt-diagnostic.json**. If the app exits during DXMT startup, return an available report with status `started` and the iOS crash log.
+
+The DXMT report requires Direct3D feature level 11.0, DXMT's private Metal device and immediate-context interfaces, and byte-exact RGBA `0000ffff` at the corner and `00ff00ff` at the center. Check a returned file with `python -m scripts.check_dxmt_report <path-to-json>`. The original diagnostic still records the independent direct Metal control in `pocket-diagnostic.json`.
+
 ## Inspect an authorized local installation
 
 Keep the game installation and private outputs out of the public build. Create a local `private/` directory, then run these commands against files you have permission to use.

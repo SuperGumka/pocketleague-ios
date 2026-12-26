@@ -49,12 +49,11 @@ PocketDXMTResult PocketRunDXMT(const void *vs_bytes, size_t vs_size, const void 
         result.hresult = E_FAIL;
         return result;
     }
-    result.backend_verified = 1;
-
     Com<ID3D11DeviceContext> context;
     device->GetImmediateContext(&context);
     Com<IMTLD3D11DeviceContext> dxmt_context;
     CHECK("query DXMT Metal context", context->QueryInterface(IID_PPV_ARGS(&dxmt_context)));
+    result.backend_verified = 1;
     Com<ID3D11VertexShader> vs;
     Com<ID3D11PixelShader> ps;
     CHECK("create vertex shader from DXBC", device->CreateVertexShader(vs_bytes, vs_size, nullptr, &vs));
