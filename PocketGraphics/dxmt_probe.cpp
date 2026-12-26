@@ -99,6 +99,7 @@ void ios_frame_gpu(unsigned long long, unsigned long long) {}
 void ios_frame_note_display(int, int, int) {}
 void ios_frame_limiter(unsigned long long) {}
 void ios_frame_pass(unsigned, unsigned, unsigned, unsigned) {}
+void madeira_frame_mark(const void *) {}
 }
 
 PocketDXMTResult PocketRunDXMT(void *metal_device, const void *vs_bytes, size_t vs_size,
