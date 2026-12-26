@@ -14,6 +14,7 @@
 #endif
 #if POCKET_DXMT
 #include "dxmt_probe.h"
+#import "presentation.h"
 #import <Metal/Metal.h>
 #endif
 
@@ -448,6 +449,13 @@ static void PocketAppendLoadSample(const PocketDXMTLoadSample *sample, void *con
     [controller.view addSubview:stop];
     [constraints addObject:[stop.leadingAnchor constraintEqualToAnchor:self.statusLabel.leadingAnchor]];
     [constraints addObject:[stop.topAnchor constraintEqualToAnchor:previous.bottomAnchor constant:16]];
+    UIButton *present = [UIButton buttonWithType:UIButtonTypeSystem];
+    present.translatesAutoresizingMaskIntoConstraints = NO;
+    [present setTitle:@"Test DXGI presentation" forState:UIControlStateNormal];
+    [present addTarget:self action:@selector(choosePresentationDuration) forControlEvents:UIControlEventTouchUpInside];
+    [controller.view addSubview:present];
+    [constraints addObject:[present.leadingAnchor constraintEqualToAnchor:self.statusLabel.leadingAnchor]];
+    [constraints addObject:[present.topAnchor constraintEqualToAnchor:stop.bottomAnchor constant:12]];
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(appWillResignActive:)
         name:UIApplicationWillResignActiveNotification object:nil];
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(memoryWarning:)
@@ -570,6 +578,27 @@ static void PocketAppendLoadSample(const PocketDXMTLoadSample *sample, void *con
 }
 
 #if POCKET_DXMT
+- (void)choosePresentationDuration {
+    if (self.loadActive) {
+        self.statusLabel.text = @"Stop the offscreen load test before starting presentation.";
+        return;
+    }
+    UIViewController *presenter = self.window.rootViewController;
+    if (presenter.presentedViewController) return;
+    UIAlertController *picker = [UIAlertController alertControllerWithTitle:@"DXGI presentation"
+        message:@"Record the screen during the test so the changing colors and run ID are visible."
+        preferredStyle:UIAlertControllerStyleAlert];
+    for (NSNumber *duration in @[@5, @10, @20]) {
+        [picker addAction:[UIAlertAction actionWithTitle:[NSString stringWithFormat:@"%@ seconds", duration]
+            style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+                (void)action;
+                PocketShowPresentation(presenter, duration.unsignedIntValue);
+            }]];
+    }
+    [picker addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
+    [presenter presentViewController:picker animated:YES completion:nil];
+}
+
 - (void)startLoad:(UIButton *)sender {
     if (self.loadActive) return;
     NSData *vs = [NSData dataWithContentsOfURL:[NSBundle.mainBundle URLForResource:@"triangle.vs" withExtension:@"dxbc"]];

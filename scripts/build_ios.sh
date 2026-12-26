@@ -62,6 +62,7 @@ plutil -insert PocketSignedAOTSDK -string "$sdk $sdk_version" "$app/Info.plist"
 plutil -insert PocketSignedAOTSource -string "$(git rev-parse HEAD)" "$app/Info.plist"
 
 link_flags=(-framework Foundation -framework UIKit -framework Metal)
+presentation_sources=()
 if [[ -n "$dxmt" ]]; then
     for shader in triangle.vs.dxbc triangle.ps.dxbc; do
         cp "$POCKET_DXBC_DIR/$shader" "$app/$shader"
@@ -70,12 +71,17 @@ if [[ -n "$dxmt" ]]; then
     plutil -insert PocketSourceRevision -string "$revision" "$app/Info.plist"
     plutil -insert PocketAOTGuestSHA256 -string "$(shasum -a 256 out/synthetic-v1/dxmt-guest.c | cut -d ' ' -f 1)" "$app/Info.plist"
     plutil -insert PocketAOTPESHA256 -string "$(shasum -a 256 out/synthetic-v1/dxmt-guest.exe | cut -d ' ' -f 1)" "$app/Info.plist"
+    presentation_identity=$("$python" -m scripts.prepare_dxgi)
+    plutil -insert PocketDXGIIdentity -string "$presentation_identity" "$app/Info.plist"
+    plutil -insert PocketDXMTRevision -string "$(git -C "$dxmt/Madeira/dxmt" rev-parse HEAD)" "$app/Info.plist"
+    presentation_sources=(PocketLauncher/presentation.m)
     mkdir "$app/DXMT-Licenses"
     cp "$dxmt/Madeira/dxmt/"{LICENSE,LICENSE.OLD,LICENSE-MADEIRA.md,LICENSE-BCD.md,COPYING.GPL-3.0,COPYING.LIB} "$app/DXMT-Licenses/"
     cp "$dxmt/Madeira/toolchains/llvm-project/llvm/LICENSE.TXT" "$app/DXMT-Licenses/LLVM-LICENSE.txt"
     cp LICENSE THIRD_PARTY_NOTICES.md "$app/DXMT-Licenses/"
     link_flags+=(-DPOCKET_DXMT=1 "$dxmt/frontend/libPocketDXMT.a"
         "$dxmt/Madeira/app/Madeira/libdxmt_combined.a" -Wl,-dead_strip
+        -Wl,-export_dynamic
         -lc++ -lsqlite3 -lz -framework MetalFX -framework QuartzCore
         -framework IOSurface -framework CoreGraphics)
 fi
@@ -95,7 +101,8 @@ if [[ "$large_count" != 0 ]]; then
 fi
 if [[ -n "$dxmt" ]]; then
     "${compiler[@]}" -I PocketRuntime -c out/synthetic-v1/dxmt-guest.c -o "$stage/dxmt-guest.o"
-    guest_objects+=("$stage/dxmt-guest.o")
+    "${compiler[@]}" -I PocketRuntime -c out/synthetic-v1/dxgi-guest.c -o "$stage/dxgi-guest.o"
+    guest_objects+=("$stage/dxmt-guest.o" "$stage/dxgi-guest.o")
 fi
 "${compiler[@]}" -I PocketRuntime -c PocketRuntime/pocket_probe.c -o "$stage/probe.o"
 "${compiler[@]}" -I fixtures -c out/synthetic-v1/signed-ios/signed.c -o "$stage/signed-guest.o"
@@ -135,7 +142,7 @@ process_symbols=(--symbol _pocket_process_entry --symbol _pocket_process_identit
 "$python" -m scripts.signed_aot verify object "$stage/process-entry.o" "${process_symbols[@]}"
 "$python" -m scripts.large_aot apple-link "$stage/large/metrics.json" \
     "${compiler[@]}" -fobjc-arc -I PocketRuntime -I PocketGraphics -I fixtures \
-    PocketLauncher/main.m PocketGraphics/metal_probe.m "${guest_objects[@]}" "$stage/probe.o" \
+    PocketLauncher/main.m "${presentation_sources[@]}" PocketGraphics/metal_probe.m "${guest_objects[@]}" "$stage/probe.o" \
     "$stage/signed-guest.o" "$stage/signed-probe.o" "$stage/indirect-probe.o" "$stage/gap-probe.o" \
     "$stage/process-entry.o" "$stage/process-probe.o" \
     "${link_flags[@]}" -o "$app/PocketLeague"
@@ -143,6 +150,10 @@ process_symbols=(--symbol _pocket_process_entry --symbol _pocket_process_identit
 "$python" -m scripts.signed_aot verify executable "$app/PocketLeague" "${indirect_symbols[@]}"
 "$python" -m scripts.signed_aot verify executable "$app/PocketLeague" "${gap_symbols[@]}"
 "$python" -m scripts.signed_aot verify executable "$app/PocketLeague" "${process_symbols[@]}"
+if [[ -n "$dxmt" ]]; then
+    "$python" -m scripts.signed_aot verify executable "$app/PocketLeague" \
+        --symbol _pocket_execute_dxgi --symbol _pocket_dxgi_identity --symbol _macdrv_functions
+fi
 xcrun vtool -show-build "$app/PocketLeague"
 
 if [[ "$mode" == ipa ]]; then

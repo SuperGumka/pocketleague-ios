@@ -4,6 +4,20 @@
 #include <stddef.h>
 #include <stdint.h>
 
+typedef struct PocketDXGIPresentationResult {
+    const char *stage;
+    uint32_t hresult;
+    unsigned layer_bound;
+    unsigned backend_verified;
+    unsigned swap_chain_created;
+    unsigned bridge_calls;
+    unsigned present_attempts;
+    unsigned present_s_ok;
+    unsigned present_errors;
+    unsigned color_mask;
+    uint64_t metal_bytes;
+} PocketDXGIPresentationResult;
+
 typedef struct PocketDXMTResult {
     const char *stage;
     int32_t hresult;
@@ -63,6 +77,11 @@ typedef struct PocketDXMTLoadConfig {
 #ifdef __cplusplus
 extern "C" {
 #endif
+
+void *PocketDXGICreatePresentation(void *layer, void *metal, unsigned width, unsigned height);
+void PocketDXGIPresentationDrain(void *session);
+PocketDXGIPresentationResult PocketDXGIPresentationSnapshot(void *session);
+void PocketDXGIDestroyPresentation(void *session);
 PocketDXMTResult PocketRunDXMT(void *metal_device, const void *vs, size_t vs_size, const void *ps, size_t ps_size);
 uint32_t pocket_dxmt_bridge(void *context, uint32_t operation, uint32_t vertex_count,
     uint32_t marker, uint8_t *vertex_data);

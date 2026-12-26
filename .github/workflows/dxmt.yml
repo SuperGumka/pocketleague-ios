@@ -19,8 +19,11 @@ on:
       - 'scripts/build_ios.sh'
       - 'scripts/check_dxmt_report.py'
       - 'scripts/check_aot_dxmt_report.py'
+      - 'scripts/check_dxgi_report.py'
+      - 'scripts/prepare_dxgi.py'
       - 'tests/test_dxmt_report.py'
       - 'tests/test_aot_dxmt_report.py'
+      - 'tests/test_dxgi_report.py'
       - 'tests/test_synthetic.py'
 
 permissions:
@@ -37,7 +40,7 @@ jobs:
         with:
           python-version: '3.12.10'
       - name: Validate DXMT report schemas and rejection cases
-        run: python -m unittest -v tests.test_dxmt_report tests.test_aot_dxmt_report
+        run: python -m unittest -v tests.test_dxmt_report tests.test_aot_dxmt_report tests.test_dxgi_report
       - name: Validate the Windows WARP control and export DXBC
         run: python -m scripts.build_d3d11 --emit-dxbc
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1

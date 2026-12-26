@@ -14,13 +14,6 @@ namespace dxmt {
 extern "C" HRESULT WINAPI D3D11CoreCreateDevice(IDXGIFactory *, IDXGIAdapter *, UINT,
     const D3D_FEATURE_LEVEL *, UINT, ID3D11Device **);
 
-HRESULT CreateSwapChain(IDXGIFactory1 *, MTLD3D11Device *, HWND, const DXGI_SWAP_CHAIN_DESC1 *,
-                        const DXGI_SWAP_CHAIN_FULLSCREEN_DESC *, IDXGISwapChain1 **out) {
-    if (out) *out = nullptr;
-    return E_NOTIMPL;
-}
-
-UINT RottrTargetHeight(MTLD3D11Device *, const D3D11_TEXTURE2D_DESC1 &) { return 0; }
 }
 
 namespace {
@@ -76,6 +69,113 @@ public:
 private:
     WMT::Device device_;
 };
+
+struct Presentation {
+    void *layer;
+    WMT::Device metal;
+    unsigned width, height;
+    PocketDXGIPresentationResult result = {};
+    dxmt::Com<ID3D11Device> device;
+    dxmt::Com<IMTLD3D11DeviceContext> metal_context;
+    dxmt::Com<ID3D11DeviceContext> context;
+    dxmt::Com<IDXGISwapChain1> chain;
+    dxmt::Com<ID3D11RenderTargetView> target;
+
+    HRESULT initialize() {
+        using dxmt::Com;
+        result.stage = "bind Metal layer";
+        WMT::MetalLayer bound;
+        const auto view = WMT::CreateMetalViewFromHWND(reinterpret_cast<intptr_t>(layer), metal, bound);
+        if (!view) return E_FAIL;
+        WMT::ReleaseMetalView(view);
+        if (bound.handle != reinterpret_cast<obj_handle_t>(layer)) return E_FAIL;
+        result.layer_bound = 1;
+
+        result.stage = "create DXMT device";
+        auto adapter = Com<HeadlessAdapter>::transfer(new HeadlessAdapter(metal));
+        const D3D_FEATURE_LEVEL level = D3D_FEATURE_LEVEL_11_0;
+        HRESULT hr = dxmt::D3D11CoreCreateDevice(nullptr, adapter.ptr(), 0, &level, 1, &device);
+        if (FAILED(hr)) return hr;
+        result.stage = "verify DXMT Metal interface";
+        Com<IMTLDXGIDevice> dxmt_device;
+        if (FAILED(hr = device->QueryInterface(IID_PPV_ARGS(&dxmt_device)))) return hr;
+        if (dxmt_device->GetMTLDevice().handle != metal.handle) return E_FAIL;
+        device->GetImmediateContext(&context);
+        if (!context.ptr()) return E_FAIL;
+        if (FAILED(hr = context->QueryInterface(IID_PPV_ARGS(&metal_context)))) return hr;
+        result.backend_verified = 1;
+        result.stage = "create DXGI swap chain";
+        DXGI_SWAP_CHAIN_DESC1 desc = {};
+        desc.Width = width;
+        desc.Height = height;
+        desc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+        desc.SampleDesc.Count = 1;
+        desc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
+        desc.BufferCount = 2;
+        desc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
+        desc.AlphaMode = DXGI_ALPHA_MODE_IGNORE;
+        // The native diagnostic uses the device factory directly for a single windowed layer.
+        hr = dxmt_device->CreateSwapChain(nullptr, reinterpret_cast<HWND>(layer), &desc, nullptr, &chain);
+        if (hr != S_OK || !chain.ptr()) return hr == S_OK ? E_FAIL : hr;
+        result.swap_chain_created = 1;
+        result.stage = "get DXGI back buffer";
+        Com<ID3D11Texture2D> texture;
+        if (FAILED(hr = chain->GetBuffer(0, IID_PPV_ARGS(&texture)))) return hr;
+        result.stage = "create back-buffer view";
+        return device->CreateRenderTargetView(texture.ptr(), nullptr, &target);
+    }
+
+    HRESULT draw() {
+        static constexpr float colors[][4] = {
+            {0.92f, 0.02f, 0.05f, 1.0f}, {0.04f, 0.85f, 0.12f, 1.0f}, {0.08f, 0.25f, 0.97f, 1.0f},
+        };
+        const unsigned color = (result.present_attempts / 5) % 3;
+        context->ClearRenderTargetView(target.ptr(), colors[color]);
+        result.stage = "IDXGISwapChain::Present";
+        ++result.present_attempts;
+        HRESULT hr = chain->Present(1, 0);
+        if (hr != S_OK) {
+            ++result.present_errors;
+            return hr;
+        }
+        ++result.present_s_ok;
+        result.color_mask |= 1u << color;
+        result.metal_bytes = std::max<uint64_t>(result.metal_bytes, metal.currentAllocatedSize());
+        return S_OK;
+    }
+};
+}
+
+void *PocketDXGICreatePresentation(void *layer, void *metal, unsigned width, unsigned height) {
+    if (!layer || !metal || !width || !height) return nullptr;
+    WMT::Device local;
+    local.handle = reinterpret_cast<obj_handle_t>(metal);
+    return new Presentation{layer, local, width, height};
+}
+
+void PocketDXGIPresentationDrain(void *session) {
+    auto *probe = static_cast<Presentation *>(session);
+    if (probe && probe->chain.ptr()) probe->metal_context->WaitUntilGPUIdle();
+}
+
+PocketDXGIPresentationResult PocketDXGIPresentationSnapshot(void *session) {
+    return static_cast<Presentation *>(session)->result;
+}
+
+void PocketDXGIDestroyPresentation(void *session) {
+    delete static_cast<Presentation *>(session);
+}
+
+extern "C" uint32_t pocket_dxgi_bridge(void *session, uint32_t operation,
+    uint32_t vertex_count, uint32_t marker, uint8_t *buffer) {
+    if (!session || operation != 2 || vertex_count != 0 || marker != 0xD612 || !buffer)
+        return E_INVALIDARG;
+    auto &probe = *static_cast<Presentation *>(session);
+    ++probe.result.bridge_calls;
+    HRESULT hr = probe.result.bridge_calls == 1 ? probe.initialize() : S_OK;
+    if (hr == S_OK) hr = probe.draw();
+    probe.result.hresult = hr;
+    return hr;
 }
 
 // The pinned winemetal table includes this D3D12 service. This app ships only D3D11.

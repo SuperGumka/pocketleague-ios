@@ -11,6 +11,9 @@ typedef uint32_t (*PocketDXMTBridge)(void *context, uint32_t operation,
 uint32_t pocket_execute_dxmt(void *context, uint8_t vertex_data[24]);
 uint32_t pocket_dxmt_bridge(void *context, uint32_t operation,
     uint32_t vertex_count, uint32_t marker, uint8_t *vertex_data);
+uint32_t pocket_execute_dxgi(void *context, uint8_t vertex_data[24]);
+uint32_t pocket_dxgi_bridge(void *context, uint32_t operation,
+    uint32_t vertex_count, uint32_t marker, uint8_t *vertex_data);
 
 #if defined(_WIN32) && defined(POCKET_SHARED)
 #define POCKET_API __declspec(dllexport)

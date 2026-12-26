@@ -85,6 +85,8 @@ def decode(decoder, image, base, address):
                     value = f"g->{s}" if s else f"pocket_load32(g->buffer + {load})"
                     read = [d, s] if s else [d]
                     return op(f"g->{d} += {value}; g->zf = (g->{d} == 0);", read, [d, "zf"])
+            if name == "sub" and d and s:
+                return op(f"g->{d} -= g->{s}; g->zf = (g->{d} == 0);", [d, s], [d, "zf"])
             if name == "xor" and d and s:
                 read = [] if d == s else [d, s]
                 code = f"g->{d} = 0;" if d == s else f"g->{d} ^= g->{s};"
@@ -112,7 +114,7 @@ def decode(decoder, image, base, address):
     raise LiftError(f"unsupported instruction at RVA 0x{address:x}: {name} {instruction.op_str}")
 
 
-def lift(image, bridge_rvas=()):
+def lift(image, bridge_rvas=(), *, bridge_symbol="pocket_dxmt_bridge", entry_symbol="pocket_execute_dxmt"):
     base, code = image.synthetic_code()
     entry = image.entry
     decoder = Cs(CS_ARCH_X86, CS_MODE_64)
@@ -194,7 +196,7 @@ def lift(image, bridge_rvas=()):
                 lines.append(f"    if ({condition}) goto L_{ins.target:x};")
             elif ins.kind == "call":
                 if ins.target in bridge_rvas:
-                    lines.append("    g->eax = pocket_dxmt_bridge(g->host_context, g->ecx, g->edx, g->r8d, g->buffer);")
+                    lines.append(f"    g->eax = {bridge_symbol}(g->host_context, g->ecx, g->edx, g->r8d, g->buffer);")
                 else:
                     lines.append(f"    fn_{ins.target:x}(g);")
             elif ins.kind == "ret":
@@ -205,7 +207,7 @@ def lift(image, bridge_rvas=()):
     lines.extend([""])
     if bridge_rvas:
         lines.extend([
-            "uint32_t pocket_execute_dxmt(void *context, uint8_t vertex_data[24]) {",
+            f"uint32_t {entry_symbol}(void *context, uint8_t vertex_data[24]) {{",
             "    PocketGuest guest = { .buffer = vertex_data, .host_context = context };",
             f"    fn_{entry:x}(&guest);",
             "    return guest.eax;",

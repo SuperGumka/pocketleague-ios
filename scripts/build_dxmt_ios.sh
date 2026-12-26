@@ -79,7 +79,6 @@ args=(-target arm64-apple-ios18.0 -isysroot "$sdk" -std=c++20 -O2 -fblocks
     -I"$madeira/build/dxmt-ios/shader-headers")
 sources=("$root/PocketGraphics/dxmt_probe.cpp")
 while IFS= read -r source; do
-    [[ "$source" != d3d11_swapchain.cpp ]] || continue
     sources+=("$src/d3d11/$source")
 done < <(sed -nE "s/^[[:space:]]*'([^']+\.cpp)',[[:space:]]*$/\1/p" "$src/d3d11/meson.build")
 objects=()
