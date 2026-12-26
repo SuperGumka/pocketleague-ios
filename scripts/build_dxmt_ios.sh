@@ -44,18 +44,31 @@ mkdir -p "$obj"
 sdk=$(xcrun --sdk iphoneos --show-sdk-path)
 # The native KMT implementation rejects opening an NT handle by name.
 # Keep the Windows handle cleanup call in the platform where it is declared.
-python3 - "$src/d3d11/d3d11_texture_device.cpp" <<'PY'
+python3 - "$src/d3d11" <<'PY'
 from pathlib import Path
 import sys
 
-path = Path(sys.argv[1])
-source = path.read_text()
-call = "  CloseHandle(openFromName.hNtHandle);"
-guarded = f"#ifdef _WIN32\n{call}\n#endif"
-if guarded not in source:
-    if source.count(call) != 1:
-        raise SystemExit("Expected one CloseHandle call in the pinned DXMT texture source")
-    path.write_text(source.replace(call, guarded))
+root = Path(sys.argv[1])
+
+def patch(filename, old, new):
+    path = root / filename
+    source = path.read_text()
+    if new not in source:
+        if source.count(old) != 1:
+            raise SystemExit(f"Unexpected source in pinned DXMT file {filename}")
+        path.write_text(source.replace(old, new))
+
+cleanup = "  CloseHandle(openFromName.hNtHandle);"
+patch("d3d11_texture_device.cpp", cleanup, f"#ifdef _WIN32\n{cleanup}\n#endif")
+fence = "                                                 HANDLE Event) final {"
+patch("d3d11_fence.cpp", fence, fence + """
+#ifndef _WIN32
+    if (Event)
+      return E_NOTIMPL;
+    return event.waitUntilSignaledValue(Value, ~0ull) ? S_OK : E_FAIL;
+#else""")
+signal = "    MTLSharedEvent_setWin32EventAtValue(event.handle, shared_event_listener, Event, Value);\n    return S_OK;"
+patch("d3d11_fence.cpp", signal, signal + "\n#endif")
 PY
 args=(-target arm64-apple-ios18.0 -isysroot "$sdk" -std=c++20 -O2 -fblocks
     -DDXMT_NATIVE=1 -DDXMT_MADEIRA=1 -DDXMT_IOS=1 -DDXMT_PAGE_SIZE=4096 -DNOMINMAX
