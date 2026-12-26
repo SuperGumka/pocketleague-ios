@@ -17,14 +17,19 @@ from PocketRecompiler.pe import Image
 
 
 ROOT = Path(__file__).resolve().parents[1]
-BUILD = ROOT / "out" / "synthetic-v1"
+BUILD = Path(os.environ.get("POCKET_SYNTHETIC_BUILD_DIR", ROOT / "out" / "synthetic-v1"))
+if not BUILD.is_absolute():
+    BUILD = ROOT / BUILD
 ZIG = [sys.executable, "-m", "ziglang"]
 CLANG = [*ZIG, "cc"]
 RUNTIME = ROOT / "PocketRuntime"
 FIXTURE = ROOT / "fixtures" / "guest.S"
+DXMT_FIXTURE = ROOT / "fixtures" / "dxmt_guest.S"
 DEPS = ROOT / "requirements-build.txt"
 GUEST = BUILD / "guest.exe"
 SOURCE = BUILD / "guest.c"
+DXMT_GUEST = BUILD / "dxmt-guest.exe"
+DXMT_SOURCE = BUILD / "dxmt-guest.c"
 WINDOWS = sys.platform == "win32"
 MAC = sys.platform == "darwin"
 X64 = platform.machine().lower() in {"amd64", "x86_64"}
@@ -88,6 +93,28 @@ def build(args):
         ),
     }
 
+    dxmt_object = BUILD / "dxmt-guest.obj"
+    stats["dxmt_coff_seconds"] = build_artifact(dxmt_object, [DXMT_FIXTURE], [
+        *CLANG, "-target", "x86_64-windows-msvc", "-c", DXMT_FIXTURE, "-o", "{output}",
+    ])
+    stats["dxmt_pe_seconds"] = build_artifact(DXMT_GUEST, [dxmt_object], [
+        *ZIG, "lld-link", "/entry:pocket_dxmt_guest", "/subsystem:console", "/fixed",
+        "/nodefaultlib", "/timestamp:0", "/out:{output}", dxmt_object,
+    ])
+    dxmt_image = Image(DXMT_GUEST.read_bytes())
+    dxmt_base, dxmt_code = dxmt_image.synthetic_code()
+    # The fixture has 16 bytes of register setup, a 5-byte call, a guest ret,
+    # then the mapped one-byte host-call thunk at offset 22.
+    bridge_rva = dxmt_base + 22
+    if dxmt_code[22] != 0xC3:
+        raise RuntimeError("DXMT fixture bridge thunk moved; update its explicit RVA mapping")
+    stats["dxmt_lift_seconds"] = build_artifact(
+        DXMT_SOURCE, [DXMT_GUEST, DXMT_FIXTURE, protocol / "lift.py", protocol / "pe.py"],
+        generate=lambda: lift(dxmt_image, bridge_rvas={bridge_rva}),
+    )
+    if "pocket_dxmt_bridge(g->host_context" not in DXMT_SOURCE.read_text(encoding="utf-8"):
+        raise RuntimeError("the DXMT fixture did not lift to its explicit host bridge")
+
     if args.target == "prepare":
         print(json.dumps(stats))
         return
@@ -95,7 +122,7 @@ def build(args):
     options = [f"-{args.opt}", "-Wall", "-Wextra", "-Werror", "-I", RUNTIME]
     if args.thin_lto:
         options.append("-flto=thin")
-    inputs = [SOURCE, RUNTIME / "pocket_runtime.h"]
+    inputs = [SOURCE, DXMT_SOURCE, RUNTIME / "pocket_runtime.h"]
     if args.target == "ios-object":
         output = BUILD / args.opt / "lifted-ios-arm64.o"
         stats["ios_object_seconds"] = build_artifact(output, inputs, [

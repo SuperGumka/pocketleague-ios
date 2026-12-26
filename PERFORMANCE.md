@@ -24,6 +24,12 @@ The user's iPhone 13 report confirms DXMT device/context interfaces, DXBC shader
 
 ## DXMT repeated offscreen diagnostic
 
+## Combined AOT-to-DXMT integration
+
+The combined test is a correctness gate, not a performance benchmark. Its original fixture is statically lifted from x86-64 PE to C and compiled into the iPhone ARM64 app. It calls a fixture-mapped C bridge with an operation, vertex count, marker, and pointer to vertex data. The bridge passes that data to `ID3D11Device::CreateBuffer`, creates DXBC shaders and a render target through the pinned DXMT D3D11 frontend, and validates mapped pixel readback. The app writes `pocket-aot-dxmt-report.json`; host-side report validation is available through `python -m scripts.check_aot_dxmt_report REPORT.json`.
+
+No combined-path timing or device result is recorded yet. The code and host ABI/report tests are implemented, but the Xcode runner build and iPhone 13 report have not been independently observed in this workspace. The earlier direct DXMT test and sustained runs do not establish this combined path.
+
 The new DXMT load control uses a 512 × 512 RGBA8 target, one stable triangle pipeline, eight triangle draws per frame, a 60 Hz target cadence, and 1, 5 or 20 minute durations. DXMT flushes and waits for its GPU queue after each frame, then waits out the remainder of the 16.67 ms target interval. A missed deadline means the measured offscreen work from frame start through DXMT idle completion exceeded 16.67 ms; it does not mean a presented frame was dropped. `frame_interval` is the steady-clock start-to-start interval and includes the pacing wait.
 
 Five-second report samples contain p50/p95 CPU submission time around clear, eight D3D11 draw calls and flush; p50/p95 duration of `IMTLD3D11DeviceContext::WaitUntilGPUIdle`; and p50/p95/p99 offscreen frame intervals. The wait includes synchronization overhead, so it is not GPU-only time. The app samples `MTLDevice.currentAllocatedSize`, `TASK_VM_INFO.phys_footprint`, `NSProcessInfo.thermalState`, UIKit memory-warning notifications, and `CADisplayLink` callbacks. It reports five-second sampled peaks for Metal allocation and process footprint. Display callback gaps are estimates for the app UI and are not DXMT presentation measurements.

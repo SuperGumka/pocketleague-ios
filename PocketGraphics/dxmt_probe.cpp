@@ -122,8 +122,8 @@ void madeira_swap_overlay_stats(unsigned long long *file, unsigned long long *do
 }
 }
 
-PocketDXMTResult PocketRunDXMT(void *metal_device, const void *vs_bytes, size_t vs_size,
-                            const void *ps_bytes, size_t ps_size) {
+static PocketDXMTResult PocketRunDXMTVertices(void *metal_device, const void *vs_bytes, size_t vs_size,
+                            const void *ps_bytes, size_t ps_size, const float *vertex_data) {
     using dxmt::Com;
     PocketDXMTResult result = {};
     result.stage = "load DXBC";
@@ -165,9 +165,22 @@ PocketDXMTResult PocketRunDXMT(void *metal_device, const void *vs_bytes, size_t 
     result.backend_verified = 1;
     Com<ID3D11VertexShader> vs;
     Com<ID3D11PixelShader> ps;
+    Com<ID3D11InputLayout> layout;
+    Com<ID3D11Buffer> vertices;
     CHECK("create vertex shader from DXBC", device->CreateVertexShader(vs_bytes, vs_size, nullptr, &vs));
     CHECK("create pixel shader from DXBC", device->CreatePixelShader(ps_bytes, ps_size, nullptr, &ps));
     result.shaders_created = 1;
+    const D3D11_INPUT_ELEMENT_DESC element = {"POSITION", 0, DXGI_FORMAT_R32G32_FLOAT,
+        0, 0, D3D11_INPUT_PER_VERTEX_DATA, 0};
+    CHECK("create vertex input layout", device->CreateInputLayout(&element, 1, vs_bytes, vs_size, &layout));
+    D3D11_BUFFER_DESC vertex_desc = {};
+    vertex_desc.ByteWidth = sizeof(float) * 6;
+    vertex_desc.Usage = D3D11_USAGE_DEFAULT;
+    vertex_desc.BindFlags = D3D11_BIND_VERTEX_BUFFER;
+    D3D11_SUBRESOURCE_DATA vertex_upload = {};
+    vertex_upload.pSysMem = vertex_data;
+    CHECK("create and upload vertex buffer", device->CreateBuffer(&vertex_desc, &vertex_upload, &vertices));
+    result.buffer_uploaded = 1;
 
     constexpr UINT side = 64;
     Com<ID3D11Texture2D> target, staging;
@@ -181,6 +194,7 @@ PocketDXMTResult PocketRunDXMT(void *metal_device, const void *vs_bytes, size_t 
     desc.SampleDesc.Count = 1;
     desc.BindFlags = D3D11_BIND_RENDER_TARGET;
     CHECK("create render target", device->CreateTexture2D(&desc, nullptr, &target));
+    result.render_target_created = 1;
     CHECK("create render target view", device->CreateRenderTargetView(target.ptr(), nullptr, &view));
     desc.Usage = D3D11_USAGE_STAGING;
     desc.BindFlags = 0;
@@ -201,6 +215,11 @@ PocketDXMTResult PocketRunDXMT(void *metal_device, const void *vs_bytes, size_t 
     context->RSSetViewports(1, &viewport);
     context->RSSetState(raster.ptr());
     context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    context->IASetInputLayout(layout.ptr());
+    ID3D11Buffer *vertex_buffer = vertices.ptr();
+    constexpr UINT vertex_stride = sizeof(float) * 2;
+    constexpr UINT vertex_offset = 0;
+    context->IASetVertexBuffers(0, 1, &vertex_buffer, &vertex_stride, &vertex_offset);
     context->VSSetShader(vs.ptr(), nullptr, 0);
     context->PSSetShader(ps.ptr(), nullptr, 0);
     context->Draw(3, 0);
@@ -222,6 +241,28 @@ PocketDXMTResult PocketRunDXMT(void *metal_device, const void *vs_bytes, size_t 
     result.stage = result.passed ? "passed" : "pixel mismatch";
     return result;
 #undef CHECK
+}
+
+PocketDXMTResult PocketRunDXMT(void *metal_device, const void *vs_bytes, size_t vs_size,
+                            const void *ps_bytes, size_t ps_size) {
+    constexpr float vertices[] = {-0.75f, -0.75f, 0.0f, 0.75f, 0.75f, -0.75f};
+    return PocketRunDXMTVertices(metal_device, vs_bytes, vs_size, ps_bytes, ps_size, vertices);
+}
+
+extern "C" uint32_t pocket_dxmt_bridge(void *opaque, uint32_t operation,
+    uint32_t vertex_count, uint32_t marker, uint8_t *vertex_data) {
+    auto *context = static_cast<PocketDXMTAOTContext *>(opaque);
+    if (!context) return static_cast<uint32_t>(E_INVALIDARG);
+    if (operation != 1 || vertex_count != 3 || marker != 0xd311 || !vertex_data) {
+        context->result.stage = "validate AOT bridge arguments";
+        context->result.hresult = E_INVALIDARG;
+        return static_cast<uint32_t>(E_INVALIDARG);
+    }
+    ++context->bridge_calls;
+    context->result = PocketRunDXMTVertices(context->metal_device, context->vs, context->vs_size,
+        context->ps, context->ps_size, reinterpret_cast<const float *>(vertex_data));
+    if (context->result.passed) return S_OK;
+    return static_cast<uint32_t>(FAILED(context->result.hresult) ? context->result.hresult : E_FAIL);
 }
 
 PocketDXMTResult PocketRunDXMTLoad(void *metal_device, const void *vs_bytes, size_t vs_size,
@@ -273,8 +314,23 @@ PocketDXMTResult PocketRunDXMTLoad(void *metal_device, const void *vs_bytes, siz
 
     Com<ID3D11VertexShader> vs;
     Com<ID3D11PixelShader> ps;
+    Com<ID3D11InputLayout> layout;
+    Com<ID3D11Buffer> vertices;
     LOAD_CHECK("create sustained vertex shader", device->CreateVertexShader(vs_bytes, vs_size, nullptr, &vs));
     LOAD_CHECK("create sustained pixel shader", device->CreatePixelShader(ps_bytes, ps_size, nullptr, &ps));
+    const D3D11_INPUT_ELEMENT_DESC element = {"POSITION", 0, DXGI_FORMAT_R32G32_FLOAT,
+        0, 0, D3D11_INPUT_PER_VERTEX_DATA, 0};
+    LOAD_CHECK("create sustained vertex input layout", device->CreateInputLayout(
+        &element, 1, vs_bytes, vs_size, &layout));
+    constexpr float load_vertices[] = {-0.75f, -0.75f, 0.0f, 0.75f, 0.75f, -0.75f};
+    D3D11_BUFFER_DESC vertex_desc = {};
+    vertex_desc.ByteWidth = sizeof(load_vertices);
+    vertex_desc.Usage = D3D11_USAGE_DEFAULT;
+    vertex_desc.BindFlags = D3D11_BIND_VERTEX_BUFFER;
+    D3D11_SUBRESOURCE_DATA vertex_upload = {};
+    vertex_upload.pSysMem = load_vertices;
+    LOAD_CHECK("create and upload sustained vertex buffer", device->CreateBuffer(
+        &vertex_desc, &vertex_upload, &vertices));
     result.shaders_created = 1;
     D3D11_TEXTURE2D_DESC desc = {};
     desc.Width = config->target_width;
@@ -301,6 +357,11 @@ PocketDXMTResult PocketRunDXMTLoad(void *metal_device, const void *vs_bytes, siz
     context->RSSetViewports(1, &viewport);
     context->RSSetState(raster.ptr());
     context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    context->IASetInputLayout(layout.ptr());
+    ID3D11Buffer *vertex_buffer = vertices.ptr();
+    constexpr UINT vertex_stride = sizeof(float) * 2;
+    constexpr UINT vertex_offset = 0;
+    context->IASetVertexBuffers(0, 1, &vertex_buffer, &vertex_stride, &vertex_offset);
     context->VSSetShader(vs.ptr(), nullptr, 0);
     context->PSSetShader(ps.ptr(), nullptr, 0);
 

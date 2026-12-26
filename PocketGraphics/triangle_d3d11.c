@@ -6,9 +6,9 @@
 #include <string.h>
 
 static const char shader[] =
-    "float4 vs(uint id : SV_VertexID) : SV_Position {"
-    "    float2 positions[] = {float2(-.75,-.75),float2(0,.75),float2(.75,-.75)};"
-    "    return float4(positions[id], 0, 1);"
+    "struct Vertex { float2 position : POSITION; };"
+    "float4 vs(Vertex v) : SV_Position {"
+    "    return float4(v.position, 0, 1);"
     "}"
     "float4 ps() : SV_Target { return float4(0, 1, 0, 1); }";
 
@@ -55,6 +55,8 @@ int main(int argc, char **argv) {
     ID3D11Texture2D *target = NULL, *staging = NULL;
     ID3D11RenderTargetView *view = NULL;
     ID3D11RasterizerState *raster = NULL;
+    ID3D11InputLayout *layout = NULL;
+    ID3D11Buffer *vertices = NULL;
     ID3D11VertexShader *vs = NULL;
     ID3D11PixelShader *ps = NULL;
     ID3DBlob *vs_blob = NULL, *ps_blob = NULL;
@@ -72,6 +74,18 @@ int main(int argc, char **argv) {
         device, ID3D10Blob_GetBufferPointer(vs_blob), ID3D10Blob_GetBufferSize(vs_blob), NULL, &vs));
     CHECK("create pixel shader", ID3D11Device_CreatePixelShader(
         device, ID3D10Blob_GetBufferPointer(ps_blob), ID3D10Blob_GetBufferSize(ps_blob), NULL, &ps));
+    const float vertex_data[6] = {-0.75f, -0.75f, 0.0f, 0.75f, 0.75f, -0.75f};
+    const D3D11_INPUT_ELEMENT_DESC element = {"POSITION", 0, DXGI_FORMAT_R32G32_FLOAT,
+        0, 0, D3D11_INPUT_PER_VERTEX_DATA, 0};
+    CHECK("create vertex input layout", ID3D11Device_CreateInputLayout(device, &element, 1,
+        ID3D10Blob_GetBufferPointer(vs_blob), ID3D10Blob_GetBufferSize(vs_blob), &layout));
+    D3D11_BUFFER_DESC vertex_desc = {0};
+    vertex_desc.ByteWidth = sizeof vertex_data;
+    vertex_desc.Usage = D3D11_USAGE_DEFAULT;
+    vertex_desc.BindFlags = D3D11_BIND_VERTEX_BUFFER;
+    D3D11_SUBRESOURCE_DATA vertex_upload = {vertex_data, 0, 0};
+    CHECK("create and upload vertex buffer", ID3D11Device_CreateBuffer(device, &vertex_desc,
+        &vertex_upload, &vertices));
     desc.Width = side;
     desc.Height = side;
     desc.MipLevels = 1;
@@ -95,6 +109,9 @@ int main(int argc, char **argv) {
     ID3D11DeviceContext_RSSetViewports(context, 1, &viewport);
     ID3D11DeviceContext_RSSetState(context, raster);
     ID3D11DeviceContext_IASetPrimitiveTopology(context, D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    ID3D11DeviceContext_IASetInputLayout(context, layout);
+    const UINT stride = 2 * sizeof(float), offset = 0;
+    ID3D11DeviceContext_IASetVertexBuffers(context, 0, 1, &vertices, &stride, &offset);
     ID3D11DeviceContext_VSSetShader(context, vs, NULL, 0);
     ID3D11DeviceContext_PSSetShader(context, ps, NULL, 0);
     ID3D11DeviceContext_Draw(context, 3, 0);
@@ -118,6 +135,8 @@ int main(int argc, char **argv) {
 cleanup:
     if (FAILED(hr)) fprintf(stderr, "%s failed (0x%08lx)\n", stage, (unsigned long)hr);
     if (raster) ID3D11RasterizerState_Release(raster);
+    if (vertices) ID3D11Buffer_Release(vertices);
+    if (layout) ID3D11InputLayout_Release(layout);
     if (vs) ID3D11VertexShader_Release(vs);
     if (ps) ID3D11PixelShader_Release(ps);
     if (vs_blob) ID3D10Blob_Release(vs_blob);

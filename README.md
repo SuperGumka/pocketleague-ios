@@ -2,6 +2,8 @@
 
 PocketLeague is an AOT binary compatibility experiment for running an authorized Windows x86-64 build of Rocket League locally on ARM64 iOS. The present build runs an original synthetic guest. The initial gameplay target is 30 FPS in offline Free Play on the standard iPhone 13 at about 720p internal resolution.
 
+The synthetic milestone set includes separate AOT, direct Metal, Windows WARP and DXMT controls, plus a combined AOT-to-DXMT diagnostic. The combined path lifts a small original PE fixture, calls a documented test-only C bridge, uploads its vertex data through D3D11/DXMT, and validates Metal-backed readback. A passing build is not yet a Rocket League execution or benchmark. See [STATUS.md](STATUS.md), [PERFORMANCE.md](PERFORMANCE.md), and [ARCHITECTURE.md](ARCHITECTURE.md) for what has and has not been validated.
+
 ## Run the synthetic pipeline
 
 Use Python 3.12 on Windows x64, Ubuntu x64 or Apple Silicon macOS. Run these commands from the repository root.
@@ -44,6 +46,10 @@ For manual builds on a Mac, `bash scripts/build_ios.sh sideload` produces the sa
 The [DXMT workflow](https://github.com/SuperGumka/pocketleague-ios/actions/workflows/dxmt.yml) exports the triangle's DXBC shaders on Windows and attempts the native DXMT build on Xcode. A completed upload appears as **PocketLeague-DXMT-iPhone**. Follow the Windows sideloading steps above with that IPA. Send the run link, a screenshot, and **Files → On My iPhone → PocketLeague → pocket-dxmt-diagnostic.json**. If the app exits during DXMT startup, return an available report with status `started` and the iOS crash log.
 
 The DXMT report requires Direct3D feature level 11.0, DXMT's private Metal device and immediate-context interfaces, and byte-exact RGBA `0000ffff` at the corner and `00ff00ff` at the center. Check the correctness report with `python -m scripts.check_dxmt_report <path-to-json>`. The original diagnostic still records the independent direct Metal control in `pocket-diagnostic.json`.
+
+### AOT-to-DXMT integration
+
+The DXMT IPA now also runs the synthetic AOT guest through the test bridge and writes `pocket-aot-dxmt-report.json`. Download the latest **PocketLeague-DXMT-iPhone** artifact from the DXMT Actions workflow, then install it on Windows with the same AltStore sideload steps above. Open the app and check for **AOT → DXMT → Metal passed**. In **Files → On My iPhone → PocketLeague**, save `pocket-aot-dxmt-report.json` and the app screenshot. Validate the report on the PC with `python -m scripts.check_aot_dxmt_report pocket-aot-dxmt-report.json`, then return both files and the GitHub Actions run link. A report that says `failed`, is missing, or does not pass validation means this milestone remains unverified.
 
 ### DXMT frame pacing and sustained load
 

@@ -1,11 +1,14 @@
 import ctypes
 from pathlib import Path
 import struct
+import subprocess
+import sys
+import tempfile
 import unittest
 
 from PocketRecompiler.lift import LiftError, lift
 from PocketRecompiler.pe import Image, PEError
-from scripts.build import GUEST, WINDOWS, X64, host_library, oracle_library
+from scripts.build import GUEST, RUNTIME, WINDOWS, X64, host_library, oracle_library
 from tests.vectors import cases, expected
 
 
@@ -79,6 +82,40 @@ class SyntheticTests(unittest.TestCase):
         for code in ("c3", "74 02 89 c8 c3", "89 c8 66 0f fe c1 c3"):
             with self.subTest(code=code), self.assertRaisesRegex(LiftError, "undefined"):
                 lift(self.patch_code(bytes.fromhex(code)))
+
+    def test_explicit_dxmt_bridge_mapping_and_host_abi(self):
+        code = bytes.fromhex(
+            "b9 01 00 00 00 ba 03 00 00 00 41 b8 11 d3 00 00 "
+            "e8 01 00 00 00 c3 c3"
+        )
+        image = self.patch_code(code)
+        base, _ = image.synthetic_code()
+        generated = lift(image, bridge_rvas={base + 22})
+        self.assertIn("pocket_dxmt_bridge(g->host_context, g->ecx, g->edx, g->r8d, g->buffer)", generated)
+
+        class MockContext(ctypes.Structure):
+            _fields_ = [("calls", ctypes.c_uint32), ("operation", ctypes.c_uint32),
+                        ("vertex_count", ctypes.c_uint32), ("marker", ctypes.c_uint32),
+                        ("return_value", ctypes.c_uint32), ("vertex_data", ctypes.c_size_t)]
+
+        with tempfile.TemporaryDirectory() as directory:
+            library = Path(directory) / ("bridge.dll" if WINDOWS else "bridge.so")
+            subprocess.run([
+                sys.executable, "-m", "ziglang", "cc", "-shared", "-I", str(RUNTIME),
+                "-x", "c", "-", str(Path(__file__).resolve().parents[1] / "fixtures" / "dxmt_bridge_mock.c"),
+                "-o", str(library),
+            ], input=generated, text=True, check=True)
+            execute = ctypes.CDLL(str(library)).pocket_execute_dxmt
+            execute.restype = ctypes.c_uint32
+            execute.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_ubyte)]
+            context = MockContext(return_value=0x12345678)
+            data = (ctypes.c_ubyte * 24)(*range(24))
+            self.assertEqual(execute(ctypes.byref(context), data), 0x12345678)
+            self.assertEqual((context.calls, context.operation, context.vertex_count, context.marker),
+                             (1, 1, 3, 0xD311))
+            self.assertEqual(context.vertex_data, ctypes.addressof(data))
+            context.return_value = 0x8007000E
+            self.assertEqual(execute(ctypes.byref(context), data), 0x8007000E)
 
     def test_native_lift_against_reference(self):
         lifted = bind(host_library("O2", False), "pocket_execute")

@@ -10,6 +10,8 @@ typedef struct PocketDXMTResult {
     uint32_t feature_level;
     int backend_verified;
     int shaders_created;
+    int buffer_uploaded;
+    int render_target_created;
     int readback_mapped;
     int passed;
     uint64_t metal_bytes;
@@ -21,6 +23,16 @@ typedef struct PocketDXMTResult {
     uint8_t center[4];
     char metal_device[256];
 } PocketDXMTResult;
+
+typedef struct PocketDXMTAOTContext {
+    void *metal_device;
+    const void *vs;
+    size_t vs_size;
+    const void *ps;
+    size_t ps_size;
+    PocketDXMTResult result;
+    uint32_t bridge_calls;
+} PocketDXMTAOTContext;
 
 typedef struct PocketDXMTLoadSample {
     uint64_t elapsed_ms;
@@ -52,6 +64,8 @@ typedef struct PocketDXMTLoadConfig {
 extern "C" {
 #endif
 PocketDXMTResult PocketRunDXMT(void *metal_device, const void *vs, size_t vs_size, const void *ps, size_t ps_size);
+uint32_t pocket_dxmt_bridge(void *context, uint32_t operation, uint32_t vertex_count,
+    uint32_t marker, uint8_t *vertex_data);
 PocketDXMTResult PocketRunDXMTLoad(void *metal_device, const void *vs, size_t vs_size,
     const void *ps, size_t ps_size, const PocketDXMTLoadConfig *config,
     const volatile int *stop_requested, PocketDXMTLoadSampleCallback sample_callback,

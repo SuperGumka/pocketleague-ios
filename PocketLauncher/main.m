@@ -90,6 +90,64 @@ static NSString *RunAndSaveDXMT(NSURL *documents) {
     return result.passed ? @"DXMT / Metal triangle passed"
         : [NSString stringWithFormat:@"DXMT failed at %@ (%@)", report[@"stage"], report[@"hresult"]];
 }
+
+static NSString *RunAndSaveAOTDXMT(NSURL *documents) {
+    NSBundle *bundle = NSBundle.mainBundle;
+    NSData *vs = [NSData dataWithContentsOfURL:[bundle URLForResource:@"triangle.vs" withExtension:@"dxbc"]];
+    NSData *ps = [NSData dataWithContentsOfURL:[bundle URLForResource:@"triangle.ps" withExtension:@"dxbc"]];
+    float vertices[6] = {-0.75f, -0.75f, 0.0f, 0.75f, 0.75f, -0.75f};
+    __attribute__((objc_precise_lifetime)) id<MTLDevice> metal = MTLCreateSystemDefaultDevice();
+    PocketDXMTAOTContext context = {
+        .metal_device = (__bridge void *)metal,
+        .vs = vs.bytes, .vs_size = vs.length, .ps = ps.bytes, .ps_size = ps.length,
+    };
+    uint32_t returned = vs && ps ? pocket_execute_dxmt(&context, (uint8_t *)vertices) : (uint32_t)0x8007000e;
+    PocketDXMTResult result = context.result;
+    BOOL passed = vs && ps && returned == 0 && context.bridge_calls == 1 && result.passed;
+    NSMutableDictionary *report = [@{
+        @"schema_version": @1,
+        @"app_build": [bundle objectForInfoDictionaryKey:@"CFBundleVersion"] ?: @"unknown",
+        @"source_revision": [bundle objectForInfoDictionaryKey:@"PocketSourceRevision"] ?: @"unknown",
+        @"aot_fixture": @"fixtures/dxmt_guest.S",
+        @"aot_fixture_identity": @"synthetic-dxmt-call-v1",
+        @"aot_guest_sha256": [bundle objectForInfoDictionaryKey:@"PocketAOTGuestSHA256"] ?: @"unknown",
+        @"aot_pe_sha256": [bundle objectForInfoDictionaryKey:@"PocketAOTPESHA256"] ?: @"unknown",
+        @"aot_pipeline": @"x86-64 PE -> PocketRecompiler C -> iPhone ARM64",
+        @"device_model": PocketHardwareModel(),
+        @"ios_version": UIDevice.currentDevice.systemVersion,
+        @"dxmt_revision": @"894091fc2525a7f3efb711a8f49a7ba0529c0d03",
+        @"status": passed ? @"passed" : @"failed",
+        @"stage": result.stage ? @(result.stage) : @"shader assets unavailable",
+        @"hresult": [NSString stringWithFormat:@"0x%08x", returned],
+        @"aot_arm64_executed": @YES,
+        @"bridge_calls": @(context.bridge_calls),
+        @"bridge_arguments_verified": @(returned == 0 && context.bridge_calls == 1),
+        @"bridge_return_value": @(returned),
+        @"backend": result.backend_verified ? @"DXMT / Metal" : @"unverified",
+        @"dxmt_metal_interface_verified": @(result.backend_verified != 0),
+        @"fallback_attempted": @NO,
+        @"buffer_created_and_uploaded": @(result.buffer_uploaded != 0),
+        @"render_target_created": @(result.render_target_created != 0),
+        @"shaders_created_from_dxbc": @(result.shaders_created != 0),
+        @"render_target_draw_readback_passed": @(result.passed != 0),
+        @"readback_mapped": @(result.readback_mapped != 0),
+        @"expected_corner": @"0000ffff",
+        @"expected_center": @"00ff00ff",
+        @"pixel_tolerance": @0,
+        @"errors": returned == 0 ? @[] : @[[NSString stringWithFormat:@"bridge returned 0x%08x", returned]],
+    } mutableCopy];
+    if (result.readback_mapped) {
+        report[@"observed_corner"] = PocketBytesAsString(result.corner);
+        report[@"observed_center"] = PocketBytesAsString(result.center);
+    }
+    if (result.metal_device[0]) report[@"metal_device"] = @(result.metal_device);
+    if (result.metal_bytes) report[@"metal_allocation_bytes"] = @(result.metal_bytes);
+    NSURL *url = [documents URLByAppendingPathComponent:@"pocket-aot-dxmt-report.json"];
+    NSData *json = [NSJSONSerialization dataWithJSONObject:report options:NSJSONWritingPrettyPrinted error:NULL];
+    if (!json || ![json writeToURL:url atomically:YES]) return @"AOT-to-DXMT report could not be saved";
+    NSLog(@"PocketLeague AOT-to-DXMT %@", report[@"status"]);
+    return passed ? @"AOT → DXMT → Metal passed" : [NSString stringWithFormat:@"AOT → DXMT failed (%@)", report[@"hresult"]];
+}
 #endif
 
 @interface PocketSceneDelegate : UIResponder <UIWindowSceneDelegate>
@@ -217,7 +275,8 @@ static void PocketAppendLoadSample(const PocketDXMTLoadSample *sample, void *con
         }
 #if POCKET_DXMT
         NSString *dxmt = documents.count ? RunAndSaveDXMT(documents[0]) : @"DXMT report path unavailable";
-        message = [NSString stringWithFormat:@"%@\n\n%@", dxmt, message];
+        NSString *aotDxmt = documents.count ? RunAndSaveAOTDXMT(documents[0]) : @"AOT-to-DXMT report path unavailable";
+        message = [NSString stringWithFormat:@"%@\n%@\n\n%@", aotDxmt, dxmt, message];
 #endif
         dispatch_async(dispatch_get_main_queue(), ^{ self.statusLabel.text = message; });
     });

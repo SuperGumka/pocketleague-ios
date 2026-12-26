@@ -63,6 +63,8 @@ if [[ -n "$dxmt" ]]; then
     done
     revision=$(git rev-parse HEAD)
     plutil -insert PocketSourceRevision -string "$revision" "$app/Info.plist"
+    plutil -insert PocketAOTGuestSHA256 -string "$(shasum -a 256 out/synthetic-v1/dxmt-guest.c | cut -d ' ' -f 1)" "$app/Info.plist"
+    plutil -insert PocketAOTPESHA256 -string "$(shasum -a 256 out/synthetic-v1/dxmt-guest.exe | cut -d ' ' -f 1)" "$app/Info.plist"
     mkdir "$app/DXMT-Licenses"
     cp "$dxmt/Madeira/dxmt/"{LICENSE,LICENSE.OLD,LICENSE-MADEIRA.md,LICENSE-BCD.md,COPYING.GPL-3.0,COPYING.LIB} "$app/DXMT-Licenses/"
     cp "$dxmt/Madeira/toolchains/llvm-project/llvm/LICENSE.TXT" "$app/DXMT-Licenses/LLVM-LICENSE.txt"
@@ -75,9 +77,14 @@ fi
 
 compiler=(xcrun --sdk "$sdk" clang "${flags[@]}" -isysroot "$sysroot" -O2 -Wall -Wextra)
 "${compiler[@]}" -I PocketRuntime -c out/synthetic-v1/guest.c -o "$stage/guest.o"
+guest_objects=("$stage/guest.o")
+if [[ -n "$dxmt" ]]; then
+    "${compiler[@]}" -I PocketRuntime -c out/synthetic-v1/dxmt-guest.c -o "$stage/dxmt-guest.o"
+    guest_objects+=("$stage/dxmt-guest.o")
+fi
 "${compiler[@]}" -I PocketRuntime -c PocketRuntime/pocket_probe.c -o "$stage/probe.o"
 "${compiler[@]}" -fobjc-arc -I PocketRuntime -I PocketGraphics \
-    PocketLauncher/main.m PocketGraphics/metal_probe.m "$stage/guest.o" "$stage/probe.o" \
+    PocketLauncher/main.m PocketGraphics/metal_probe.m "${guest_objects[@]}" "$stage/probe.o" \
     "${link_flags[@]}" -o "$app/PocketLeague"
 xcrun vtool -show-build "$app/PocketLeague"
 
