@@ -19,12 +19,16 @@ def validate(report, platform):
     for key, expected in {
         "schema_version": 1, "status": "passed", "execution": "linked-aot",
         "architecture": "arm64", "platform": platform,
-        "identity_verified": True, "jit_used": False,
+        "jit_used": False,
         "dynamic_executable_mapping": False, "fallback_used": False,
     }.items():
         value = report.get(key)
         if type(value) is not type(expected) or value != expected:
             raise ValueError(f"unexpected {key}: {value!r}")
+    # Foundation boxes C integer flags as JSON numbers on some targets.
+    verified = report.get("identity_verified")
+    if type(verified) not in (int, bool) or verified != 1:
+        raise ValueError(f"unexpected identity_verified: {verified!r}")
     identity = report.get("fixture_sha256")
     if (not isinstance(identity, str) or not re.fullmatch(r"[a-f0-9]{64}", identity)
             or identity != report.get("expected_sha256")):
@@ -38,7 +42,7 @@ def validate(report, platform):
     for actual, (a, e, status, result) in zip(cases, CASES):
         expected = {"a": a, "b": 1.75, "d": 3, "e": e, "f": 8, "calls": 1,
                     "pointers_verified": True, "bridge_status": status, "result": result}
-        if actual != expected or actual.get("pointers_verified") is not True:
+        if actual != expected or type(actual.get("pointers_verified")) not in (int, bool):
             raise ValueError(f"invalid bridge case for a={a}, e={e}")
 
 

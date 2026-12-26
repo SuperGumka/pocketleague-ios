@@ -55,6 +55,11 @@ class SignedAotTests(unittest.TestCase):
                       for a, e, status, result in CASES],
         }
         validate(report, "simulator")
+        numeric = {**report, "identity_verified": 1,
+                   "cases": [{**case, "pointers_verified": 1} for case in report["cases"]]}
+        validate(numeric, "simulator")
+        with self.assertRaisesRegex(ValueError, "identity_verified"):
+            validate({**numeric, "identity_verified": 2}, "simulator")
         with self.assertRaisesRegex(ValueError, "platform"):
             validate(report, "iphoneos")
         with self.assertRaisesRegex(ValueError, "identity"):
