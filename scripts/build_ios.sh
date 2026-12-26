@@ -6,9 +6,16 @@ cd "$root"
 mode=${1:-device}
 bundle=${POCKET_BUNDLE_ID:-org.pocketleague.synthetic}
 python=${POCKET_PYTHON:-python3}
+dxmt=${POCKET_DXMT_DIR:-}
+minimum_ios=17.0
+if [[ -n "$dxmt" ]]; then
+    minimum_ios=18.0
+    : "${POCKET_DXBC_DIR:?Set the path to the exported triangle DXBC files}"
+fi
 
 case "$mode" in
     simulator)
+        [[ -z "$dxmt" ]] || { echo "DXMT diagnostic targets iPhoneOS" >&2; exit 2; }
         sdk=iphonesimulator
         bundle_platform=iPhoneSimulator
         flags=(-target arm64-apple-ios17.0-simulator)
@@ -16,7 +23,7 @@ case "$mode" in
     device|ipa|sideload)
         sdk=iphoneos
         bundle_platform=iPhoneOS
-        flags=(-target arm64-apple-ios17.0 -mcpu=apple-a15)
+        flags=(-target "arm64-apple-ios$minimum_ios" -mcpu=apple-a15)
         ;;
     *)
         echo "Usage: bash scripts/build_ios.sh [device|simulator|ipa|sideload]" >&2
@@ -33,8 +40,8 @@ xcodebuild -version
 sysroot=$(xcrun --sdk "$sdk" --show-sdk-path)
 sdk_version=$(xcrun --sdk "$sdk" --show-sdk-version)
 echo "Building for $sdk $sdk_version"
-if [[ "${sdk_version%%.*}" -lt 17 ]]; then
-    echo "The chosen iOS SDK must be version 17 or newer" >&2
+if [[ "${sdk_version%%.*}" -lt "${minimum_ios%%.*}" ]]; then
+    echo "The chosen iOS SDK must be version $minimum_ios or newer" >&2
     exit 1
 fi
 "$python" -m scripts.build prepare
@@ -47,13 +54,30 @@ app="$stage/Payload/PocketLeague.app"
 mkdir -p "$app"
 "$python" -m scripts.ios_plist "$app/Info.plist" "$bundle"
 plutil -insert CFBundleSupportedPlatforms -json "[\"$bundle_platform\"]" "$app/Info.plist"
+plutil -replace MinimumOSVersion -string "$minimum_ios" "$app/Info.plist"
+
+link_flags=(-framework Foundation -framework UIKit -framework Metal)
+if [[ -n "$dxmt" ]]; then
+    for shader in triangle.vs.dxbc triangle.ps.dxbc; do
+        cp "$POCKET_DXBC_DIR/$shader" "$app/$shader"
+    done
+    revision=$(git rev-parse HEAD)
+    plutil -insert PocketSourceRevision -string "$revision" "$app/Info.plist"
+    mkdir "$app/DXMT-Licenses"
+    cp "$dxmt/Madeira/dxmt/"{LICENSE,LICENSE.OLD,LICENSE-MADEIRA.md,LICENSE-BCD.md,COPYING.GPL-3.0,COPYING.LIB} "$app/DXMT-Licenses/"
+    cp LICENSE THIRD_PARTY_NOTICES.md "$app/DXMT-Licenses/"
+    link_flags+=(-DPOCKET_DXMT=1 "$dxmt/frontend/libPocketDXMT.a"
+        "$dxmt/Madeira/app/Madeira/libdxmt_combined.a" -Wl,-dead_strip
+        -lc++ -lsqlite3 -lz -framework MetalFX -framework QuartzCore
+        -framework IOSurface -framework CoreGraphics -framework ColorSync)
+fi
 
 compiler=(xcrun --sdk "$sdk" clang "${flags[@]}" -isysroot "$sysroot" -O2 -Wall -Wextra)
 "${compiler[@]}" -I PocketRuntime -c out/synthetic-v1/guest.c -o "$stage/guest.o"
 "${compiler[@]}" -I PocketRuntime -c PocketRuntime/pocket_probe.c -o "$stage/probe.o"
 "${compiler[@]}" -fobjc-arc -I PocketRuntime -I PocketGraphics \
     PocketLauncher/main.m PocketGraphics/metal_probe.m "$stage/guest.o" "$stage/probe.o" \
-    -framework Foundation -framework UIKit -framework Metal -o "$app/PocketLeague"
+    "${link_flags[@]}" -o "$app/PocketLeague"
 xcrun vtool -show-build "$app/PocketLeague"
 
 if [[ "$mode" == ipa ]]; then

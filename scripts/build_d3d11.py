@@ -1,11 +1,15 @@
 """Build and run the Windows D3D11 reference with Visual Studio Build Tools."""
 
+import argparse
 import os
 from pathlib import Path
 import subprocess
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--emit-dxbc", action="store_true")
+    args = parser.parse_args()
     root = Path(__file__).resolve().parents[1]
     installer = Path(os.environ["ProgramFiles(x86)"]) / "Microsoft Visual Studio" / "Installer"
     installation = subprocess.check_output([
@@ -23,7 +27,8 @@ def main():
     command = ('call "%POCKET_VCVARS%" && cl /nologo /std:c11 /W4 /WX /O2 '
                '/Fe:triangle.exe "%POCKET_D3D_SOURCE%" d3d11.lib d3dcompiler.lib')
     subprocess.run("cmd.exe /d /v:off /c " + command, cwd=build, env=env, check=True)
-    subprocess.run([str(build / "triangle.exe")], cwd=build, check=True)
+    options = ["--emit-dxbc"] if args.emit_dxbc else []
+    subprocess.run([str(build / "triangle.exe"), *options], cwd=build, check=True)
 
 
 if __name__ == "__main__":

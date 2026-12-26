@@ -25,12 +25,22 @@ static HRESULT compile(const char *entry, const char *profile, ID3DBlob **out) {
     return hr;
 }
 
+static int save_blob(const char *path, ID3DBlob *blob) {
+    FILE *file;
+    if (fopen_s(&file, path, "wb")) return 0;
+    const size_t size = ID3D10Blob_GetBufferSize(blob);
+    const size_t written = fwrite(ID3D10Blob_GetBufferPointer(blob), 1, size, file);
+    return fclose(file) == 0 && written == size;
+}
+
 int main(int argc, char **argv) {
-    if (argc > 2 || (argc == 2 && strcmp(argv[1], "--hardware"))) {
-        fputs("Usage: triangle.exe [--hardware]\n", stderr);
+    const int emit = argc == 2 && !strcmp(argv[1], "--emit-dxbc");
+    const int hardware = argc == 2 && !strcmp(argv[1], "--hardware");
+    if (argc > 2 || (argc == 2 && !emit && !hardware)) {
+        fputs("Usage: triangle.exe [--hardware|--emit-dxbc]\n", stderr);
         return 2;
     }
-    const D3D_DRIVER_TYPE driver = argc == 2 ? D3D_DRIVER_TYPE_HARDWARE : D3D_DRIVER_TYPE_WARP;
+    const D3D_DRIVER_TYPE driver = hardware ? D3D_DRIVER_TYPE_HARDWARE : D3D_DRIVER_TYPE_WARP;
     const UINT side = 64;
     const float clear[4] = {0, 0, 1, 1};
     const uint8_t background[4] = {0, 0, 255, 255};
@@ -94,12 +104,16 @@ int main(int argc, char **argv) {
     const uint8_t *pixels = (const uint8_t *)mapped.pData;
     const uint8_t *center = pixels + 32 * (size_t)mapped.RowPitch + 32 * 4;
     if (!memcmp(pixels, background, 4) && !memcmp(center, triangle, 4)) {
-        printf("D3D11 %s triangle readback passed\n", argc == 2 ? "hardware" : "WARP");
+        printf("D3D11 %s triangle readback passed\n", hardware ? "hardware" : "WARP");
         status = 0;
     } else {
         fputs("D3D11 triangle pixel mismatch\n", stderr);
     }
     ID3D11DeviceContext_Unmap(context, (ID3D11Resource *)staging, 0);
+    if (status == 0 && emit && (!save_blob("triangle.vs.dxbc", vs_blob) || !save_blob("triangle.ps.dxbc", ps_blob))) {
+        fputs("Could not export triangle DXBC\n", stderr);
+        status = 1;
+    }
 
 cleanup:
     if (FAILED(hr)) fprintf(stderr, "%s failed (0x%08lx)\n", stage, (unsigned long)hr);

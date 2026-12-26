@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+cd "$root"
+madeira="$root/out/dxmt-ios/Madeira"
+madeira_rev=34a2c9c2a8f7b9a4b19b4cd5fa70ac84d80fa9c8
+dxmt_rev=894091fc2525a7f3efb711a8f49a7ba0529c0d03
+
+if [[ ! -d "$madeira/.git" ]]; then
+    git init -q "$madeira"
+    git -C "$madeira" fetch -q --depth 1 https://github.com/willfaust/Madeira.git "$madeira_rev"
+    git -C "$madeira" checkout -q --detach FETCH_HEAD
+fi
+[[ $(git -C "$madeira" rev-parse HEAD) == "$madeira_rev" ]]
+git -C "$madeira" submodule update --init --depth 1 dxmt
+[[ $(git -C "$madeira/dxmt" rev-parse HEAD) == "$dxmt_rev" ]]
+git -C "$madeira/dxmt" submodule update --init --depth 1 include/native/directx external/nvapi
+
+if [[ ${1:-} == fetch ]]; then
+    exit 0
+fi
+echo "Madeira $madeira_rev, DXMT $dxmt_rev"
+if ! xcrun --sdk macosx -f metal >/dev/null 2>&1; then
+    xcodebuild -downloadComponent MetalToolchain
+fi
+bash "$madeira/tools/build/build-llvm-ios.sh"
+MADEIRA_ALLOW_NO_D3D12=1 bash "$madeira/tools/build/build-dxmt-ios.sh"
+
+src="$madeira/dxmt/src"
+headers="$madeira/dxmt/include"
+obj="$root/out/dxmt-ios/frontend"
+mkdir -p "$obj"
+sdk=$(xcrun --sdk iphoneos --show-sdk-path)
+args=(-target arm64-apple-ios18.0 -isysroot "$sdk" -std=c++20 -O2 -fblocks
+    -DDXMT_NATIVE=1 -DDXMT_MADEIRA=1 -DDXMT_IOS=1 -DDXMT_PAGE_SIZE=4096 -DNOMINMAX
+    -I"$headers" -I"$headers/native/windows" -I"$headers/native/directx"
+    -I"$madeira/dxmt/libs" -I"$src/nativemetal" -I"$src/winemetal" -I"$src/airconv"
+    -I"$src/util" -I"$src/dxmt" -I"$src/d3d11" -I"$src/dxgi" -I"$src/d3d10"
+    -I"$madeira/build/dxmt-ios/shader-headers")
+sources=("$src/dxgi/dxgi_adapter.cpp" "$src/dxgi/dxgi_options.cpp" "$src/dxgi/dxgi_output.cpp"
+    "$root/PocketGraphics/dxmt_probe.cpp")
+while IFS= read -r source; do
+    sources+=("$src/d3d11/$source")
+done < <(sed -nE "s/^[[:space:]]*'([^']+\.cpp)',[[:space:]]*$/\1/p" "$src/d3d11/meson.build")
+objects=()
+for source in "${sources[@]}"; do
+    name=$(basename "$source" .cpp)
+    echo "Compiling $name"
+    xcrun --sdk iphoneos clang++ "${args[@]}" -c "$source" -o "$obj/$name.o"
+    objects+=("$obj/$name.o")
+done
+xcrun --sdk iphoneos libtool -static -o "$obj/libPocketDXMT.a" "${objects[@]}"
