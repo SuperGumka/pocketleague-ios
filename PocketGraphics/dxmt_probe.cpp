@@ -84,7 +84,14 @@ unsigned long ios_wow_base() { return 0; }
 int32_t NtSetEvent(void *, void *) { return static_cast<int32_t>(0xc0000002u); }
 int ios_frame_stats_on = 0;
 volatile int ios_exc_msg_count = 0;
+volatile int ios_srv_wait_count = 0;
+volatile int ios_srv_wait_timeouts = 0;
+volatile int ios_srv_req_count = 0;
+volatile long long ios_srv_wait_us = 0;
+volatile long long ios_srv_wait_req_us = 0;
 unsigned long long ios_fps_cap_dxmt_pace() { return 0; }
+void ios_xp_set_role(int, uint64_t) {}
+void ios_xp_pe_publish(uint64_t, uint64_t) {}
 void ios_frame_game_tick() {}
 void ios_frame_encode_present(int) {}
 void ios_frame_drawable_wait(unsigned long long) {}

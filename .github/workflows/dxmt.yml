@@ -86,7 +86,19 @@ jobs:
             out/dxmt-ios/Madeira/toolchains/llvm-project
           key: ${{ steps.llvm-cache.outputs.cache-primary-key }}
       - name: Build native DXMT Metal backend
+        id: metal
+        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: out/dxmt-ios/Madeira/app/Madeira/libdxmt_combined.a
+          key: pocket-dxmt-metal-${{ steps.sdk.outputs.build }}-34a2c9c-894091fc
+      - name: Compile Metal backend on cache miss
+        if: steps.metal.outputs.cache-hit != 'true'
         run: bash scripts/build_dxmt_ios.sh backend
+      - uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        if: steps.metal.outputs.cache-hit != 'true'
+        with:
+          path: out/dxmt-ios/Madeira/app/Madeira/libdxmt_combined.a
+          key: ${{ steps.metal.outputs.cache-primary-key }}
       - name: Link and package the iPhone app
         run: bash scripts/build_ios.sh sideload
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
