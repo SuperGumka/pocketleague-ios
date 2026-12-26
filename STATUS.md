@@ -20,7 +20,8 @@
 | iPhone 13 install and launch | User supplied a screenshot and app diagnostic from iOS 27.3 |
 | Direct Metal control | Passed 64 × 64 triangle pixel readback on the iPhone |
 | Windows WARP control | Passed again with `python -m scripts.build_d3d11 --emit-dxbc` and exported both shaders |
-| DXMT device on iPhone | Native bridge implemented. Xcode build and device validation are pending |
+| DXMT IPA | Built and linked for ARM64 with Xcode 27.3 (27C47), iPhoneOS SDK 27.3, and iOS 18.0 deployment target. The downloaded IPA validated at 4,806,717 bytes. [GitHub run](https://github.com/SuperGumka/pocketleague-ios/actions/runs/51949655930) |
+| DXMT device on iPhone | Native bridge built. Installation and device creation await the physical iPhone test |
 | DXMT to Metal pixel readback on iPhone | Device evidence pending |
 | Rocket League executable | No authorized installation available in this workspace |
 | Free Play | Pending |
