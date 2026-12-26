@@ -5,10 +5,45 @@
 #if POCKET_DXMT
 #include "dxmt_probe.h"
 #import <Metal/Metal.h>
-#include <mach/mach.h>
+#import <mach/mach.h>
+#import <sys/sysctl.h>
 #endif
 
 #if POCKET_DXMT
+static NSString *PocketISO8601Now(void) {
+    static ISO8601DateFormatter *formatter;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ formatter = [ISO8601DateFormatter new]; });
+    return [formatter stringFromDate:[NSDate date]];
+}
+
+static dispatch_queue_t PocketReportWriteQueue(void) {
+    static dispatch_queue_t queue;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ queue = dispatch_queue_create("org.pocketleague.dxmt-report-writer", DISPATCH_QUEUE_SERIAL); });
+    return queue;
+}
+
+static NSString *PocketBytesAsString(const uint8_t bytes[4]) {
+    return [NSString stringWithFormat:@"%02x%02x%02x%02x", bytes[0], bytes[1], bytes[2], bytes[3]];
+}
+
+static NSDictionary *PocketProcessMemory(void) {
+    task_vm_info_data_t vm = {0};
+    mach_msg_type_number_t count = TASK_VM_INFO_COUNT;
+    if (task_info(mach_task_self(), TASK_VM_INFO, (task_info_t)&vm, &count) != KERN_SUCCESS) return nil;
+    return @{@"process_footprint_bytes": @(vm.phys_footprint)};
+}
+
+static NSString *PocketHardwareModel(void) {
+    char model[128] = {0};
+    size_t size = sizeof(model);
+    if (sysctlbyname("hw.machine", model, &size, NULL, 0) == 0 && model[0]) {
+        return [NSString stringWithUTF8String:model] ?: UIDevice.currentDevice.model;
+    }
+    return UIDevice.currentDevice.model;
+}
+
 static NSString *RunAndSaveDXMT(NSURL *documents) {
     NSBundle *bundle = NSBundle.mainBundle;
     NSData *vs = [NSData dataWithContentsOfURL:[bundle URLForResource:@"triangle.vs" withExtension:@"dxbc"]];
@@ -19,11 +54,12 @@ static NSString *RunAndSaveDXMT(NSURL *documents) {
         @"source_revision": [bundle objectForInfoDictionaryKey:@"PocketSourceRevision"] ?: @"unknown",
         @"dxmt_revision": @"894091fc2525a7f3efb711a8f49a7ba0529c0d03",
         @"ios_version": UIDevice.currentDevice.systemVersion,
-        @"device_model": UIDevice.currentDevice.model,
+        @"device_model": PocketHardwareModel(),
         @"status": @"started",
         @"expected_corner": @"0000ffff",
         @"expected_center": @"00ff00ff",
         @"pixel_tolerance": @0,
+        @"fallback_attempted": @NO,
     } mutableCopy];
     NSURL *url = [documents URLByAppendingPathComponent:@"pocket-dxmt-diagnostic.json"];
     NSData *json = [NSJSONSerialization dataWithJSONObject:report options:NSJSONWritingPrettyPrinted error:NULL];
@@ -32,29 +68,22 @@ static NSString *RunAndSaveDXMT(NSURL *documents) {
     __attribute__((objc_precise_lifetime)) id<MTLDevice> metal = MTLCreateSystemDefaultDevice();
     PocketDXMTResult result = PocketRunDXMT((__bridge void *)metal, vs.bytes, vs.length, ps.bytes, ps.length);
     report[@"status"] = result.passed ? @"passed" : @"failed";
-    report[@"stage"] = @(result.stage);
+    report[@"stage"] = @(result.stage ?: "unknown");
     report[@"hresult"] = [NSString stringWithFormat:@"0x%08x", (unsigned)result.hresult];
     report[@"feature_level"] = @(result.feature_level);
     report[@"backend"] = result.backend_verified ? @"DXMT / Metal" : @"unverified";
     report[@"metal_device"] = @(result.metal_device);
     report[@"dxmt_metal_interface_verified"] = @(result.backend_verified != 0);
-    report[@"fallback_attempted"] = @NO;
     report[@"shaders_created_from_dxbc"] = @(result.shaders_created != 0);
     report[@"pipeline_and_draw_verified_by_pixels"] = @(result.passed != 0);
     report[@"readback_mapped"] = @(result.readback_mapped != 0);
     if (result.readback_mapped) {
-        report[@"observed_corner"] = [NSString stringWithFormat:@"%02x%02x%02x%02x",
-            result.corner[0], result.corner[1], result.corner[2], result.corner[3]];
-        report[@"observed_center"] = [NSString stringWithFormat:@"%02x%02x%02x%02x",
-            result.center[0], result.center[1], result.center[2], result.center[3]];
+        report[@"observed_corner"] = PocketBytesAsString(result.corner);
+        report[@"observed_center"] = PocketBytesAsString(result.center);
     }
     if (result.metal_bytes) report[@"metal_allocation_bytes"] = @(result.metal_bytes);
     report[@"thermal_state"] = @(NSProcessInfo.processInfo.thermalState);
-    task_vm_info_data_t vm = {0};
-    mach_msg_type_number_t count = TASK_VM_INFO_COUNT;
-    if (task_info(mach_task_self(), TASK_VM_INFO, (task_info_t)&vm, &count) == KERN_SUCCESS) {
-        report[@"process_footprint_bytes"] = @(vm.phys_footprint);
-    }
+    [report addEntriesFromDictionary:PocketProcessMemory() ?: @{}];
     json = [NSJSONSerialization dataWithJSONObject:report options:NSJSONWritingPrettyPrinted error:NULL];
     if (![json writeToURL:url atomically:YES]) return @"DXMT report could not be saved";
     NSLog(@"PocketLeague DXMT %@ at %@", report[@"status"], report[@"stage"]);
@@ -63,14 +92,42 @@ static NSString *RunAndSaveDXMT(NSURL *documents) {
 }
 #endif
 
-@interface PocketAppDelegate : UIResponder <UIApplicationDelegate>
-@end
-@implementation PocketAppDelegate
-@end
-
 @interface PocketSceneDelegate : UIResponder <UIWindowSceneDelegate>
 @property(nonatomic, strong) UIWindow *window;
+@property(nonatomic, strong) UILabel *statusLabel;
+#if POCKET_DXMT
+@property(nonatomic, strong) CADisplayLink *displayLink;
+@property(nonatomic, strong) NSMutableDictionary *loadReport;
+@property(nonatomic, strong) NSMutableArray *loadSamples;
+@property(nonatomic, strong) NSMutableArray *interruptions;
+@property(nonatomic, strong) NSMutableArray *thermalChanges;
+@property(nonatomic, strong) NSMutableArray *memoryWarnings;
+@property(nonatomic, copy) NSString *loadReportPath;
+@property(nonatomic) uint64_t displayCallbackCount;
+@property(nonatomic) uint64_t displayMissedEstimate;
+@property(nonatomic) uint64_t memoryPressureEvents;
+@property(nonatomic) CFTimeInterval previousDisplayTarget;
+@property(nonatomic) uint32_t requestedDuration;
+@property(nonatomic) volatile int stopRequested;
+@property(nonatomic) BOOL loadActive;
+@property(nonatomic) BOOL interrupted;
+@property(nonatomic) NSInteger previousThermalState;
+#endif
 @end
+
+#if POCKET_DXMT
+@interface PocketSceneDelegate (LoadPrivate)
+- (void)appendLoadSample:(const PocketDXMTLoadSample *)sample;
+@end
+
+static void PocketAppendLoadSample(const PocketDXMTLoadSample *sample, void *context) {
+    PocketSceneDelegate *delegate = (__bridge PocketSceneDelegate *)context;
+    PocketDXMTLoadSample copiedSample = *sample;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [delegate appendLoadSample:&copiedSample];
+    });
+}
+#endif
 
 @implementation PocketSceneDelegate
 - (void)scene:(UIScene *)scene willConnectToSession:(UISceneSession *)session
@@ -80,23 +137,50 @@ static NSString *RunAndSaveDXMT(NSURL *documents) {
     if (![scene isKindOfClass:UIWindowScene.class]) return;
     UIViewController *controller = [UIViewController new];
     controller.view.backgroundColor = UIColor.systemBackgroundColor;
-    UILabel *label = [UILabel new];
-    label.translatesAutoresizingMaskIntoConstraints = NO;
-    label.textColor = UIColor.labelColor;
-    label.font = [UIFont preferredFontForTextStyle:UIFontTextStyleBody];
-    label.adjustsFontForContentSizeCategory = YES;
-    label.numberOfLines = 0;
-    label.text = @"Running PocketLeague diagnostics…";
-    [controller.view addSubview:label];
-    UILayoutGuide *safe = controller.view.safeAreaLayoutGuide;
-    [NSLayoutConstraint activateConstraints:@[
-        [label.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:24],
-        [label.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-24],
-        [label.topAnchor constraintEqualToAnchor:safe.topAnchor constant:24],
+    self.statusLabel = [UILabel new];
+    self.statusLabel.translatesAutoresizingMaskIntoConstraints = NO;
+    self.statusLabel.textColor = UIColor.labelColor;
+    self.statusLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleBody];
+    self.statusLabel.adjustsFontForContentSizeCategory = YES;
+    self.statusLabel.numberOfLines = 0;
+    [controller.view addSubview:self.statusLabel];
+    NSMutableArray<NSLayoutConstraint *> *constraints = [NSMutableArray arrayWithArray:@[
+        [self.statusLabel.leadingAnchor constraintEqualToAnchor:controller.view.safeAreaLayoutGuide.leadingAnchor constant:24],
+        [self.statusLabel.trailingAnchor constraintEqualToAnchor:controller.view.safeAreaLayoutGuide.trailingAnchor constant:-24],
+        [self.statusLabel.topAnchor constraintEqualToAnchor:controller.view.safeAreaLayoutGuide.topAnchor constant:24],
     ]];
+#if POCKET_DXMT
+    NSArray<NSNumber *> *durations = @[@60, @300, @1200];
+    NSArray<NSString *> *titles = @[@"Run 1 minute", @"Run 5 minutes", @"Run 20 minutes"];
+    UIButton *previous = nil;
+    for (NSUInteger index = 0; index < durations.count; ++index) {
+        UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
+        button.translatesAutoresizingMaskIntoConstraints = NO;
+        [button setTitle:titles[index] forState:UIControlStateNormal];
+        button.tag = durations[index].unsignedIntegerValue;
+        [button addTarget:self action:@selector(startLoad:) forControlEvents:UIControlEventTouchUpInside];
+        [controller.view addSubview:button];
+        [constraints addObject:[button.leadingAnchor constraintEqualToAnchor:self.statusLabel.leadingAnchor]];
+        [constraints addObject:[button.topAnchor constraintEqualToAnchor:(previous ? previous.bottomAnchor : self.statusLabel.bottomAnchor) constant:16]];
+        previous = button;
+    }
+    UIButton *stop = [UIButton buttonWithType:UIButtonTypeSystem];
+    stop.translatesAutoresizingMaskIntoConstraints = NO;
+    [stop setTitle:@"Stop load" forState:UIControlStateNormal];
+    [stop setTitleColor:UIColor.systemRedColor forState:UIControlStateNormal];
+    [stop addTarget:self action:@selector(stopLoad) forControlEvents:UIControlEventTouchUpInside];
+    [controller.view addSubview:stop];
+    [constraints addObject:[stop.leadingAnchor constraintEqualToAnchor:self.statusLabel.leadingAnchor]];
+    [constraints addObject:[stop.topAnchor constraintEqualToAnchor:previous.bottomAnchor constant:16]];
     self.window = [[UIWindow alloc] initWithWindowScene:(UIWindowScene *)scene];
     self.window.rootViewController = controller;
     [self.window makeKeyAndVisible];
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(appWillResignActive:)
+        name:UIApplicationWillResignActiveNotification object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(memoryWarning:)
+        name:UIApplicationDidReceiveMemoryWarningNotification object:nil];
+#endif
+    [NSLayoutConstraint activateConstraints:constraints];
 
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         unsigned failed = pocket_selftest();
@@ -111,36 +195,279 @@ static NSString *RunAndSaveDXMT(NSURL *documents) {
         NSString *metal = PocketMetalProbe();
         NSProcessInfo *info = NSProcessInfo.processInfo;
         NSUInteger available = os_proc_available_memory();
+        NSString *deviceModel = UIDevice.currentDevice.model;
+#if POCKET_DXMT
+        deviceModel = PocketHardwareModel();
+#endif
         NSString *message = [NSString stringWithFormat:@"%@\n\n%@\n\nAvailable process memory %lu MiB\nThermal state %ld",
-                             cpu, metal, (unsigned long)(available >> 20), (long)info.thermalState];
+            cpu, metal, (unsigned long)(available >> 20), (long)info.thermalState];
         NSArray<NSURL *> *documents = [[NSFileManager defaultManager]
             URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask];
         NSDictionary *record = @{
             @"cpu": cpu,
             @"metal": metal,
-            @"device_model": UIDevice.currentDevice.model,
+            @"device_model": deviceModel,
             @"ios_version": UIDevice.currentDevice.systemVersion,
             @"available_memory_bytes": @(available),
             @"thermal_state": @(info.thermalState),
         };
-        NSData *json = [NSJSONSerialization dataWithJSONObject:record
-            options:NSJSONWritingPrettyPrinted error:NULL];
+        NSData *json = [NSJSONSerialization dataWithJSONObject:record options:NSJSONWritingPrettyPrinted error:NULL];
         if (json && documents.count) {
-            [json writeToURL:[documents[0] URLByAppendingPathComponent:@"pocket-diagnostic.json"]
-                atomically:YES];
+            [json writeToURL:[documents[0] URLByAppendingPathComponent:@"pocket-diagnostic.json"] atomically:YES];
         }
 #if POCKET_DXMT
-        if (documents.count) {
-            NSString *dxmt = RunAndSaveDXMT(documents[0]);
-            message = [NSString stringWithFormat:@"%@\n\n%@", dxmt, message];
-        }
+        NSString *dxmt = documents.count ? RunAndSaveDXMT(documents[0]) : @"DXMT report path unavailable";
+        message = [NSString stringWithFormat:@"%@\n\n%@", dxmt, message];
 #endif
-        dispatch_async(dispatch_get_main_queue(), ^{
-            label.text = message;
-            NSLog(@"%@", message);
-        });
+        dispatch_async(dispatch_get_main_queue(), ^{ self.statusLabel.text = message; });
     });
 }
+
+#if POCKET_DXMT
+- (void)startLoad:(UIButton *)sender {
+    if (self.loadActive) return;
+    NSData *vs = [NSData dataWithContentsOfURL:[NSBundle.mainBundle URLForResource:@"triangle.vs" withExtension:@"dxbc"]];
+    NSData *ps = [NSData dataWithContentsOfURL:[NSBundle.mainBundle URLForResource:@"triangle.ps" withExtension:@"dxbc"]];
+    if (!vs || !ps) { self.statusLabel.text = @"DXBC shader files are missing from this app"; return; }
+    NSArray<NSURL *> *documents = [[NSFileManager defaultManager]
+        URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask];
+    if (!documents.count) { self.statusLabel.text = @"App Documents directory is unavailable"; return; }
+    self.requestedDuration = (uint32_t)sender.tag;
+    self.stopRequested = 0;
+    self.interrupted = NO;
+    self.loadActive = YES;
+    self.displayCallbackCount = 0;
+    self.displayMissedEstimate = 0;
+    self.memoryPressureEvents = 0;
+    self.previousDisplayTarget = 0;
+    self.loadSamples = [NSMutableArray array];
+    self.interruptions = [NSMutableArray array];
+    self.thermalChanges = [NSMutableArray array];
+    self.memoryWarnings = [NSMutableArray array];
+    self.previousThermalState = NSProcessInfo.processInfo.thermalState;
+    NSString *filename = [NSString stringWithFormat:@"pocket-dxmt-load-%lum.json", (unsigned long)(self.requestedDuration / 60)];
+    NSURL *reportURL = [documents[0] URLByAppendingPathComponent:filename];
+    self.loadReportPath = reportURL.path;
+    NSData *correctnessData = [NSData dataWithContentsOfURL:[documents[0] URLByAppendingPathComponent:@"pocket-dxmt-diagnostic.json"]];
+    NSDictionary *correctness = correctnessData ? [NSJSONSerialization JSONObjectWithData:correctnessData options:0 error:NULL] : nil;
+    NSDictionary *bundle = NSBundle.mainBundle.infoDictionary;
+    id<MTLDevice> currentMetalDevice = MTLCreateSystemDefaultDevice();
+    if (![correctness[@"status"] isEqual:@"passed"] || ![correctness[@"backend"] isEqual:@"DXMT / Metal"]) {
+        self.loadActive = NO;
+        self.statusLabel.text = @"Run the DXMT triangle correctness check successfully before starting load";
+        return;
+    }
+    self.loadReport = [@{
+        @"schema_version": @2,
+        @"app_build": bundle[@"CFBundleVersion"] ?: @"unknown",
+        @"source_revision": bundle[@"PocketSourceRevision"] ?: @"unknown",
+        @"dxmt_revision": @"894091fc2525a7f3efb711a8f49a7ba0529c0d03",
+        @"ios_version": UIDevice.currentDevice.systemVersion,
+        @"device_model": PocketHardwareModel(),
+        @"metal_device": currentMetalDevice.name ?: @"unknown",
+        @"backend": @"DXMT / Metal",
+        @"dxmt_metal_interface_verified": @1,
+        @"fallback_attempted": @0,
+        @"shaders_created_from_dxbc": @1,
+        @"triangle_correctness": correctness ?: @{},
+        @"workload": @{
+            @"name": @"offscreen_dxmt_triangle",
+            @"target_width": @512,
+            @"target_height": @512,
+            @"draws_per_frame": @8,
+            @"target_frame_rate": @60,
+            @"sampling_interval_seconds": @5,
+            @"requested_duration_seconds": @(self.requestedDuration),
+        },
+        @"measurement_methods": @{
+            @"cpu_submission_ms": @{ @"available": @YES, @"definition": @"steady_clock around ClearRenderTargetView, eight Draw calls, and Flush" },
+            @"completion_wait_ms": @{ @"available": @YES, @"definition": @"steady_clock around DXMT IMTLD3D11DeviceContext::WaitUntilGPUIdle; includes synchronization overhead and is not GPU-only time" },
+            @"frame_interval_ms": @{ @"available": @YES, @"definition": @"steady_clock from one offscreen frame start to the next, including the 60 Hz pacing wait" },
+            @"process_footprint_bytes": @{ @"available": @YES, @"definition": @"task_info(TASK_VM_INFO).phys_footprint sampled every five seconds; null if the OS call fails" },
+            @"metal_allocation_bytes": @{ @"available": @YES, @"definition": @"DXMT's pinned WMT::Device.currentAllocatedSize sampled every five seconds" },
+            @"thermal_state": @{ @"available": @YES, @"definition": @"NSProcessInfo.thermalState sampled every five seconds and on transitions" },
+            @"memory_pressure_events": @{ @"available": @YES, @"definition": @"UIApplicationDidReceiveMemoryWarningNotification count; this is an app memory warning count, not a full kernel pressure history" },
+            @"display_callback_count": @{ @"available": @YES, @"definition": @"CADisplayLink callbacks for the app UI, not DXMT presentation" },
+            @"gpu_frame_time_ms": @{ @"available": @NO, @"reason": @"DXMT does not expose a per-frame Metal command-buffer GPU interval through this D3D11 context", @"external_collection_method": @"On a Mac, capture the iPhone with Xcode Instruments > Metal System Trace, filter PocketLeague command buffers, and inspect GPUStartTime to GPUEndTime. No Mac is available to the user, so this value remains unavailable." },
+            @"presented_frames": @{ @"available": @NO, @"reason": @"The current DXMT probe is offscreen and has no D3D11 swap chain or present call", @"external_collection_method": @"Not collectable for this offscreen probe; a swap chain and present instrumentation are required." },
+            @"dropped_frames": @{ @"available": @NO, @"reason": @"No DXMT frames are presented; display-link callback gaps below are estimates for the app UI only", @"external_collection_method": @"Not collectable for this offscreen probe; a swap chain and present instrumentation are required." },
+        },
+        @"samples": self.loadSamples,
+    } mutableCopy];
+    [self.loadReport addEntriesFromDictionary:@{
+        @"run": @{
+            @"status": @"running",
+            @"completed_normally": @0,
+            @"started_at_utc": PocketISO8601Now(),
+            @"actual_duration_seconds": @0,
+            @"completed_frames": @0,
+            @"missed_deadlines": @0,
+            @"display_callback_count": @0,
+            @"display_missed_callback_estimate": @0,
+            @"memory_pressure_events": @0,
+            @"initial_thermal_state": @(self.previousThermalState),
+            @"lifecycle_interruptions": self.interruptions,
+            @"thermal_changes": self.thermalChanges,
+            @"memory_pressure_warnings": self.memoryWarnings,
+            @"errors": @[],
+        },
+    }];
+    [self saveLoadReport];
+    UIApplication.sharedApplication.idleTimerDisabled = YES;
+    self.displayLink = [CADisplayLink displayLinkWithTarget:self selector:@selector(displayTick:)];
+    if (@available(iOS 15.0, *)) self.displayLink.preferredFrameRateRange = CAFrameRateRangeMake(60, 60, 60);
+    [self.displayLink addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
+    self.statusLabel.text = [NSString stringWithFormat:@"DXMT load running: %u minutes\nKeep PocketLeague in the foreground. Stop to end early.", self.requestedDuration / 60];
+
+    PocketDXMTLoadConfig config = {self.requestedDuration, 5, 60, 8, 512, 512};
+    __attribute__((objc_precise_lifetime)) id<MTLDevice> metal = MTLCreateSystemDefaultDevice();
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        PocketDXMTResult result = PocketRunDXMTLoad((__bridge void *)metal, vs.bytes, vs.length,
+            ps.bytes, ps.length, &config, &self->_stopRequested, PocketAppendLoadSample,
+            (__bridge void *)self);
+        dispatch_async(dispatch_get_main_queue(), ^{ [self finishLoad:result]; });
+    });
+}
+
+- (void)stopLoad {
+    if (!self.loadActive) return;
+    __atomic_store_n(&self->_stopRequested, 1, __ATOMIC_RELAXED);
+    self.statusLabel.text = @"Stopping after the current DXMT frame completes…";
+}
+
+- (void)appWillResignActive:(NSNotification *)notification {
+    (void)notification;
+    if (!self.loadActive || self.interrupted) return;
+    self.interrupted = YES;
+    [self.interruptions addObject:@{@"timestamp_utc": PocketISO8601Now(), @"event": @"app_will_resign_active"}];
+    [self stopLoad];
+}
+
+- (void)memoryWarning:(NSNotification *)notification {
+    (void)notification;
+    if (self.loadActive) {
+        ++self.memoryPressureEvents;
+        [self.memoryWarnings addObject:@{@"timestamp_utc": PocketISO8601Now(), @"event": @"UIApplicationDidReceiveMemoryWarningNotification"}];
+    }
+}
+
+- (void)displayTick:(CADisplayLink *)displayLink {
+    ++self.displayCallbackCount;
+    if (self.previousDisplayTarget > 0 && displayLink.duration > 0) {
+        double steps = (displayLink.targetTimestamp - self.previousDisplayTarget) / displayLink.duration;
+        if (steps > 1.5) self.displayMissedEstimate += (uint64_t)MAX(0, llround(steps) - 1);
+    }
+    self.previousDisplayTarget = displayLink.targetTimestamp;
+}
+
+- (void)appendLoadSample:(const PocketDXMTLoadSample *)sample {
+    NSInteger thermal = NSProcessInfo.processInfo.thermalState;
+    if (thermal != self.previousThermalState) {
+        [self.thermalChanges addObject:@{@"timestamp_utc": PocketISO8601Now(), @"thermal_state": @(thermal)}];
+        self.previousThermalState = thermal;
+    }
+    NSDictionary *memory = PocketProcessMemory();
+    NSMutableDictionary *record = [@{
+        @"timestamp_utc": PocketISO8601Now(),
+        @"stage": @(sample->stage),
+        @"elapsed_ms": @(sample->elapsed_ms),
+        @"cpu_submission_p50_ms": @(sample->cpu_submission_p50_ms),
+        @"cpu_submission_p95_ms": @(sample->cpu_submission_p95_ms),
+        @"completion_wait_p50_ms": @(sample->completion_wait_p50_ms),
+        @"completion_wait_p95_ms": @(sample->completion_wait_p95_ms),
+        @"frame_interval_p50_ms": @(sample->frame_interval_p50_ms),
+        @"frame_interval_p95_ms": @(sample->frame_interval_p95_ms),
+        @"frame_interval_p99_ms": @(sample->frame_interval_p99_ms),
+        @"cumulative_completed_frames": @(sample->completed_frames),
+        @"cumulative_missed_deadlines": @(sample->missed_deadlines),
+        @"metal_allocation_bytes": @(sample->metal_allocation_bytes),
+        @"thermal_state": @(thermal),
+        @"display_callback_count": @(self.displayCallbackCount),
+        @"display_missed_callback_estimate": @(self.displayMissedEstimate),
+        @"memory_pressure_events": @(self.memoryPressureEvents),
+        @"process_footprint_available": @(memory != nil),
+        @"process_footprint_bytes": memory[@"process_footprint_bytes"] ?: NSNull.null,
+        @"backend": @"DXMT / Metal",
+        @"dxmt_metal_interface_verified": @1,
+        @"fallback_attempted": @0,
+        @"hresult": [NSString stringWithFormat:@"0x%08x", (unsigned)sample->hresult],
+    } mutableCopy];
+    [self.loadSamples addObject:record];
+    if (sample->elapsed_ms == 0 && !self.loadReport[@"run"][@"workload_started_at_utc"]) {
+        NSMutableDictionary *run = [self.loadReport[@"run"] mutableCopy];
+        run[@"workload_started_at_utc"] = record[@"timestamp_utc"];
+        self.loadReport[@"run"] = run;
+    }
+    [self saveLoadReport];
+}
+
+- (void)saveLoadReport {
+    if (!self.loadReportPath || !self.loadReport) return;
+    NSData *json = [NSJSONSerialization dataWithJSONObject:self.loadReport options:NSJSONWritingPrettyPrinted error:NULL];
+    if (!json) return;
+    NSString *path = [self.loadReportPath copy];
+    dispatch_async(PocketReportWriteQueue(), ^{
+        [json writeToFile:path options:NSDataWritingAtomic error:NULL];
+    });
+}
+
+- (void)finishLoad:(PocketDXMTResult)result {
+    if (!self.loadActive) return;
+    self.loadActive = NO;
+    [self.displayLink invalidate];
+    self.displayLink = nil;
+    UIApplication.sharedApplication.idleTimerDisabled = NO;
+    BOOL complete = result.load_completed_normally && !self.interrupted && result.passed;
+    double elapsed = result.load_elapsed_ms / 1000.0;
+    self.loadReport[@"backend"] = result.backend_verified ? @"DXMT / Metal" : @"unverified";
+    self.loadReport[@"metal_device"] = @(result.metal_device);
+    self.loadReport[@"dxmt_metal_interface_verified"] = @(result.backend_verified != 0);
+    self.loadReport[@"shaders_created_from_dxbc"] = @(result.shaders_created != 0);
+    NSString *status = complete ? @"completed" : (self.interrupted ? @"interrupted" : (result.passed ? @"stopped" : @"failed"));
+    NSMutableDictionary *run = [self.loadReport[@"run"] mutableCopy];
+    run[@"status"] = status;
+    run[@"completed_normally"] = @(complete);
+    run[@"ended_at_utc"] = PocketISO8601Now();
+    run[@"actual_duration_seconds"] = @(elapsed);
+    run[@"completed_frames"] = @(result.load_completed_frames);
+    run[@"missed_deadlines"] = @(result.load_missed_deadlines);
+    run[@"display_callback_count"] = @(self.displayCallbackCount);
+    run[@"display_missed_callback_estimate"] = @(self.displayMissedEstimate);
+    run[@"memory_pressure_events"] = @(self.memoryPressureEvents);
+    run[@"memory_pressure_warnings"] = self.memoryWarnings;
+    run[@"final_metal_allocation_bytes"] = @(result.metal_bytes);
+    run[@"feature_level"] = @(result.feature_level);
+    uint64_t peakMetalBytes = 0;
+    NSNumber *peakFootprintBytes = nil;
+    for (NSDictionary *sample in self.loadSamples) {
+        peakMetalBytes = MAX(peakMetalBytes, [sample[@"metal_allocation_bytes"] unsignedLongLongValue]);
+        if ([sample[@"process_footprint_available"] boolValue]) {
+            uint64_t footprint = [sample[@"process_footprint_bytes"] unsignedLongLongValue];
+            if (!peakFootprintBytes || footprint > peakFootprintBytes.unsignedLongLongValue) peakFootprintBytes = @(footprint);
+        }
+    }
+    run[@"peak_sampled_metal_allocation_bytes"] = @(peakMetalBytes);
+    run[@"peak_sampled_process_footprint_bytes"] = peakFootprintBytes ?: NSNull.null;
+    run[@"dxmt_stage"] = @(result.stage ?: "unknown");
+    run[@"hresult"] = [NSString stringWithFormat:@"0x%08x", (unsigned)result.hresult];
+    if (!result.passed) run[@"errors"] = @[@{
+        @"timestamp_utc": PocketISO8601Now(),
+        @"stage": run[@"dxmt_stage"],
+        @"hresult": run[@"hresult"],
+    }];
+    self.loadReport[@"run"] = run;
+    [self saveLoadReport];
+    NSString *message = complete ? @"DXMT load completed" : [NSString stringWithFormat:@"DXMT load %@", status];
+    self.statusLabel.text = [NSString stringWithFormat:@"%@\nFrames %llu, missed 60 Hz deadlines %llu\nReport: %@", message,
+        result.load_completed_frames, result.load_missed_deadlines, self.loadReportPath.lastPathComponent];
+    NSLog(@"%@", self.statusLabel.text);
+}
+#endif
+@end
+
+@interface PocketAppDelegate : UIResponder <UIApplicationDelegate>
+@end
+@implementation PocketAppDelegate
 @end
 
 int main(int argc, char **argv) {

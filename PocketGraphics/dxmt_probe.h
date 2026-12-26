@@ -13,15 +13,49 @@ typedef struct PocketDXMTResult {
     int readback_mapped;
     int passed;
     uint64_t metal_bytes;
+    uint64_t load_completed_frames;
+    uint64_t load_missed_deadlines;
+    uint64_t load_elapsed_ms;
+    int load_completed_normally;
     uint8_t corner[4];
     uint8_t center[4];
     char metal_device[256];
 } PocketDXMTResult;
 
+typedef struct PocketDXMTLoadSample {
+    uint64_t elapsed_ms;
+    uint64_t completed_frames;
+    uint64_t missed_deadlines;
+    double cpu_submission_p50_ms;
+    double cpu_submission_p95_ms;
+    double completion_wait_p50_ms;
+    double completion_wait_p95_ms;
+    double frame_interval_p50_ms;
+    double frame_interval_p95_ms;
+    double frame_interval_p99_ms;
+    uint64_t metal_allocation_bytes;
+    int32_t hresult;
+    char stage[96];
+};
+
+typedef void (*PocketDXMTLoadSampleCallback)(const PocketDXMTLoadSample *, void *);
+typedef struct PocketDXMTLoadConfig {
+    uint32_t duration_seconds;
+    uint32_t sample_interval_seconds;
+    uint32_t target_frame_rate;
+    uint32_t draws_per_frame;
+    uint32_t target_width;
+    uint32_t target_height;
+} PocketDXMTLoadConfig;
+
 #ifdef __cplusplus
 extern "C" {
 #endif
 PocketDXMTResult PocketRunDXMT(void *metal_device, const void *vs, size_t vs_size, const void *ps, size_t ps_size);
+PocketDXMTResult PocketRunDXMTLoad(void *metal_device, const void *vs, size_t vs_size,
+    const void *ps, size_t ps_size, const PocketDXMTLoadConfig *config,
+    const volatile int *stop_requested, PocketDXMTLoadSampleCallback sample_callback,
+    void *sample_context);
 #ifdef __cplusplus
 }
 #endif

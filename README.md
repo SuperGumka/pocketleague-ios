@@ -43,7 +43,21 @@ For manual builds on a Mac, `bash scripts/build_ios.sh sideload` produces the sa
 
 The [DXMT workflow](https://github.com/SuperGumka/pocketleague-ios/actions/workflows/dxmt.yml) exports the triangle's DXBC shaders on Windows and attempts the native DXMT build on Xcode. A completed upload appears as **PocketLeague-DXMT-iPhone**. Follow the Windows sideloading steps above with that IPA. Send the run link, a screenshot, and **Files → On My iPhone → PocketLeague → pocket-dxmt-diagnostic.json**. If the app exits during DXMT startup, return an available report with status `started` and the iOS crash log.
 
-The DXMT report requires Direct3D feature level 11.0, DXMT's private Metal device and immediate-context interfaces, and byte-exact RGBA `0000ffff` at the corner and `00ff00ff` at the center. Check a returned file with `python -m scripts.check_dxmt_report <path-to-json>`. The original diagnostic still records the independent direct Metal control in `pocket-diagnostic.json`.
+The DXMT report requires Direct3D feature level 11.0, DXMT's private Metal device and immediate-context interfaces, and byte-exact RGBA `0000ffff` at the corner and `00ff00ff` at the center. Check the correctness report with `python -m scripts.check_dxmt_report <path-to-json>`. The original diagnostic still records the independent direct Metal control in `pocket-diagnostic.json`.
+
+### DXMT frame pacing and sustained load
+
+The DXMT IPA keeps the exact-pixel triangle check separate, then offers **Run 1 minute**, **Run 5 minutes**, and **Run 20 minutes**. Each run uses a stable 512 × 512 offscreen target, eight triangle draw calls per frame and a 60 Hz pacing target. DXMT flushes and waits for its GPU queue after each frame, checks device removal, samples every five seconds, and releases its resources when the run ends. **Stop load** ends after the current frame. The app also stops and records an interruption when iOS makes it inactive; keep it open in the foreground for a full run.
+
+Build the latest **PocketLeague-DXMT-iPhone** artifact from the [DXMT GitHub Actions workflow](https://github.com/SuperGumka/pocketleague-ios/actions/workflows/dxmt.yml), then sideload it from Windows using the steps above. Open the app and confirm **DXMT / Metal triangle passed** before starting each duration. The app keeps the screen awake while a run is active. Collect each JSON file from **Files → On My iPhone → PocketLeague**:
+
+- `pocket-dxmt-load-1m.json`
+- `pocket-dxmt-load-5m.json`
+- `pocket-dxmt-load-20m.json`
+
+These version 2 reports include the app and DXMT revisions, device identifier, exact triangle result, workload settings, five-second CPU submission and DXMT completion-wait percentiles, offscreen frame intervals, 60 Hz work-deadline misses, Metal allocation, process footprint and five-second sampled peaks, thermal state, UIKit memory-warning count, UI `CADisplayLink` callback-gap estimate, lifecycle interruptions, and completion status. Validate completed runs on Windows with `python -m scripts.check_dxmt_report <path-to-json>`. The checker rejects incomplete runs by default; interrupted reports remain useful for diagnosis but do not pass acceptance.
+
+`completion_wait_ms` includes DXMT synchronization overhead and is not GPU-only time. GPU frame time is marked unavailable because the current D3D11 context does not expose a matching per-frame Metal command-buffer interval. On a Mac, capture the iPhone with Xcode Instruments **Metal System Trace**, select the PocketLeague process, record the run, and inspect each command buffer's GPU start/end interval. The user has no Mac, so this trace cannot be captured in the current setup. The diagnostic has no DXMT swap chain or present call; it cannot report presented or dropped DXMT frames. Its display-link count and missed-callback estimate describe the app UI only.
 
 ## Inspect an authorized local installation
 

@@ -3,7 +3,12 @@
 #include "d3d11_device.hpp"
 #include "d3d11_swapchain.hpp"
 #include "dxgi_object.hpp"
+#include <algorithm>
+#include <chrono>
+#include <cmath>
 #include <cstring>
+#include <thread>
+#include <vector>
 
 namespace dxmt {
 extern "C" HRESULT WINAPI D3D11CoreCreateDevice(IDXGIFactory *, IDXGIAdapter *, UINT,
@@ -217,4 +222,186 @@ PocketDXMTResult PocketRunDXMT(void *metal_device, const void *vs_bytes, size_t 
     result.stage = result.passed ? "passed" : "pixel mismatch";
     return result;
 #undef CHECK
+}
+
+PocketDXMTResult PocketRunDXMTLoad(void *metal_device, const void *vs_bytes, size_t vs_size,
+    const void *ps_bytes, size_t ps_size, const PocketDXMTLoadConfig *config,
+    const volatile int *stop_requested, PocketDXMTLoadSampleCallback sample_callback,
+    void *sample_context) {
+    using Clock = std::chrono::steady_clock;
+    using Milliseconds = std::chrono::duration<double, std::milli>;
+    using dxmt::Com;
+    PocketDXMTResult result = {};
+    result.stage = "validate load configuration";
+    if (!config || !metal_device || !vs_bytes || !ps_bytes || vs_size < 4 || ps_size < 4 ||
+        std::memcmp(vs_bytes, "DXBC", 4) || std::memcmp(ps_bytes, "DXBC", 4) ||
+        config->duration_seconds == 0 || config->sample_interval_seconds == 0 ||
+        config->target_frame_rate == 0 || config->draws_per_frame == 0 ||
+        config->target_width < 64 || config->target_height < 64) {
+        result.hresult = E_INVALIDARG;
+        return result;
+    }
+
+#define LOAD_CHECK(label, expression) do { \
+    result.stage = label; \
+    result.hresult = (expression); \
+    if (FAILED(result.hresult)) return result; \
+} while (false)
+
+    WMT::Device local;
+    local.handle = reinterpret_cast<obj_handle_t>(metal_device);
+    auto adapter = Com<HeadlessAdapter>::transfer(new HeadlessAdapter(local));
+    Com<ID3D11Device> device;
+    const D3D_FEATURE_LEVEL requested_level = D3D_FEATURE_LEVEL_11_0;
+    LOAD_CHECK("create sustained DXMT device", dxmt::D3D11CoreCreateDevice(
+        nullptr, adapter.ptr(), 0, &requested_level, 1, &device));
+    result.feature_level = device->GetFeatureLevel();
+    Com<IMTLDXGIDevice> dxmt_device;
+    LOAD_CHECK("verify sustained DXMT Metal device", device->QueryInterface(IID_PPV_ARGS(&dxmt_device)));
+    auto gpu = dxmt_device->GetMTLDevice();
+    if (!gpu.handle || gpu.handle != adapter->GetMTLDevice().handle ||
+        !gpu.name().getCString(result.metal_device, sizeof(result.metal_device), WMTUTF8StringEncoding)) {
+        result.stage = "verify sustained Metal device identity";
+        result.hresult = E_FAIL;
+        return result;
+    }
+    Com<ID3D11DeviceContext> context;
+    device->GetImmediateContext(&context);
+    Com<IMTLD3D11DeviceContext> dxmt_context;
+    LOAD_CHECK("verify sustained DXMT context", context->QueryInterface(IID_PPV_ARGS(&dxmt_context)));
+    result.backend_verified = 1;
+
+    Com<ID3D11VertexShader> vs;
+    Com<ID3D11PixelShader> ps;
+    LOAD_CHECK("create sustained vertex shader", device->CreateVertexShader(vs_bytes, vs_size, nullptr, &vs));
+    LOAD_CHECK("create sustained pixel shader", device->CreatePixelShader(ps_bytes, ps_size, nullptr, &ps));
+    result.shaders_created = 1;
+    D3D11_TEXTURE2D_DESC desc = {};
+    desc.Width = config->target_width;
+    desc.Height = config->target_height;
+    desc.MipLevels = 1;
+    desc.ArraySize = 1;
+    desc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+    desc.SampleDesc.Count = 1;
+    desc.BindFlags = D3D11_BIND_RENDER_TARGET;
+    Com<ID3D11Texture2D> target;
+    Com<ID3D11RenderTargetView> view;
+    LOAD_CHECK("create sustained render target", device->CreateTexture2D(&desc, nullptr, &target));
+    LOAD_CHECK("create sustained render target view", device->CreateRenderTargetView(target.ptr(), nullptr, &view));
+    D3D11_RASTERIZER_DESC raster_desc = {};
+    raster_desc.FillMode = D3D11_FILL_SOLID;
+    raster_desc.CullMode = D3D11_CULL_NONE;
+    raster_desc.DepthClipEnable = TRUE;
+    Com<ID3D11RasterizerState> raster;
+    LOAD_CHECK("create sustained rasterizer", device->CreateRasterizerState(&raster_desc, &raster));
+    ID3D11RenderTargetView *target_view = view.ptr();
+    const D3D11_VIEWPORT viewport = {0, 0, static_cast<float>(config->target_width),
+        static_cast<float>(config->target_height), 0, 1};
+    context->OMSetRenderTargets(1, &target_view, nullptr);
+    context->RSSetViewports(1, &viewport);
+    context->RSSetState(raster.ptr());
+    context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    context->VSSetShader(vs.ptr(), nullptr, 0);
+    context->PSSetShader(ps.ptr(), nullptr, 0);
+
+    auto percentile = [](std::vector<double> values, double p) -> double {
+        if (values.empty()) return 0;
+        std::sort(values.begin(), values.end());
+        const size_t index = static_cast<size_t>(std::ceil(p * values.size())) - 1;
+        return values[std::min(index, values.size() - 1)];
+    };
+    std::vector<double> cpu_window, wait_window, interval_window;
+    const auto run_start = Clock::now();
+    const auto run_end = run_start + std::chrono::seconds(config->duration_seconds);
+    const auto frame_budget = std::chrono::duration_cast<Clock::duration>(
+        std::chrono::duration<double>(1.0 / config->target_frame_rate));
+    auto sample_end = run_start + std::chrono::seconds(config->sample_interval_seconds);
+    auto previous_frame_start = run_start;
+    uint64_t completed_frames = 0;
+    uint64_t missed_deadlines = 0;
+    result.stage = "running repeated DXMT draw";
+    if (sample_callback) {
+        PocketDXMTLoadSample sample = {};
+        sample.metal_allocation_bytes = gpu.currentAllocatedSize();
+        sample.hresult = device->GetDeviceRemovedReason();
+        std::strncpy(sample.stage, "load_started", sizeof(sample.stage) - 1);
+        sample_callback(&sample, sample_context);
+    }
+    while (Clock::now() < run_end && !(stop_requested && __atomic_load_n(stop_requested, __ATOMIC_RELAXED))) {
+        const auto frame_start = Clock::now();
+        if (completed_frames) interval_window.push_back(Milliseconds(frame_start - previous_frame_start).count());
+        previous_frame_start = frame_start;
+        const auto cpu_start = Clock::now();
+        const float clear[4] = {0.0f, 0.0f, 0.25f, 1.0f};
+        context->ClearRenderTargetView(target_view, clear);
+        for (uint32_t draw = 0; draw < config->draws_per_frame; ++draw) context->Draw(3, 0);
+        context->Flush();
+        const auto cpu_done = Clock::now();
+        cpu_window.push_back(Milliseconds(cpu_done - cpu_start).count());
+        const auto wait_start = Clock::now();
+        dxmt_context->WaitUntilGPUIdle();
+        const auto frame_done = Clock::now();
+        wait_window.push_back(Milliseconds(frame_done - wait_start).count());
+        if (frame_done - frame_start > frame_budget) ++missed_deadlines;
+        ++completed_frames;
+        result.hresult = device->GetDeviceRemovedReason();
+        if (FAILED(result.hresult)) {
+            result.stage = "DXMT device removed during sustained draw";
+            return result;
+        }
+        if (frame_done < frame_start + frame_budget) std::this_thread::sleep_until(frame_start + frame_budget);
+
+        const auto now = Clock::now();
+        if (now >= sample_end || now >= run_end) {
+            PocketDXMTLoadSample sample = {};
+            sample.elapsed_ms = static_cast<uint64_t>(Milliseconds(now - run_start).count());
+            sample.completed_frames = completed_frames;
+            sample.missed_deadlines = missed_deadlines;
+            sample.cpu_submission_p50_ms = percentile(cpu_window, 0.50);
+            sample.cpu_submission_p95_ms = percentile(cpu_window, 0.95);
+            sample.completion_wait_p50_ms = percentile(wait_window, 0.50);
+            sample.completion_wait_p95_ms = percentile(wait_window, 0.95);
+            sample.frame_interval_p50_ms = percentile(interval_window, 0.50);
+            sample.frame_interval_p95_ms = percentile(interval_window, 0.95);
+            sample.frame_interval_p99_ms = percentile(interval_window, 0.99);
+            sample.metal_allocation_bytes = gpu.currentAllocatedSize();
+            sample.hresult = device->GetDeviceRemovedReason();
+            std::strncpy(sample.stage, "running", sizeof(sample.stage) - 1);
+            if (sample_callback) sample_callback(&sample, sample_context);
+            cpu_window.clear();
+            wait_window.clear();
+            interval_window.clear();
+            sample_end += std::chrono::seconds(config->sample_interval_seconds);
+        }
+    }
+    dxmt_context->WaitUntilGPUIdle();
+    const auto run_finish = Clock::now();
+    result.hresult = device->GetDeviceRemovedReason();
+    result.metal_bytes = gpu.currentAllocatedSize();
+    result.load_completed_frames = completed_frames;
+    result.load_missed_deadlines = missed_deadlines;
+    result.load_elapsed_ms = static_cast<uint64_t>(Milliseconds(run_finish - run_start).count());
+    result.load_completed_normally = run_finish >= run_end &&
+        !(stop_requested && __atomic_load_n(stop_requested, __ATOMIC_RELAXED));
+    if (sample_callback && (!cpu_window.empty() || !wait_window.empty() || !interval_window.empty())) {
+        PocketDXMTLoadSample sample = {};
+        sample.elapsed_ms = result.load_elapsed_ms;
+        sample.completed_frames = completed_frames;
+        sample.missed_deadlines = missed_deadlines;
+        sample.cpu_submission_p50_ms = percentile(cpu_window, 0.50);
+        sample.cpu_submission_p95_ms = percentile(cpu_window, 0.95);
+        sample.completion_wait_p50_ms = percentile(wait_window, 0.50);
+        sample.completion_wait_p95_ms = percentile(wait_window, 0.95);
+        sample.frame_interval_p50_ms = percentile(interval_window, 0.50);
+        sample.frame_interval_p95_ms = percentile(interval_window, 0.95);
+        sample.frame_interval_p99_ms = percentile(interval_window, 0.99);
+        sample.metal_allocation_bytes = result.metal_bytes;
+        sample.hresult = result.hresult;
+        std::strncpy(sample.stage, "final", sizeof(sample.stage) - 1);
+        sample_callback(&sample, sample_context);
+    }
+    result.passed = SUCCEEDED(result.hresult) && completed_frames > 0;
+    result.stage = result.passed ? "load stopped cleanly" : "no completed load frames";
+    return result;
+#undef LOAD_CHECK
 }
