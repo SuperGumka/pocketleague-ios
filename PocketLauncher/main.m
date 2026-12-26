@@ -267,15 +267,16 @@ static void PocketAppendLoadSample(const PocketDXMTLoadSample *sample, void *con
     [controller.view addSubview:stop];
     [constraints addObject:[stop.leadingAnchor constraintEqualToAnchor:self.statusLabel.leadingAnchor]];
     [constraints addObject:[stop.topAnchor constraintEqualToAnchor:previous.bottomAnchor constant:16]];
-    self.window = [[UIWindow alloc] initWithWindowScene:(UIWindowScene *)scene];
-    self.window.rootViewController = controller;
-    [self.window makeKeyAndVisible];
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(appWillResignActive:)
         name:UIApplicationWillResignActiveNotification object:nil];
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(memoryWarning:)
         name:UIApplicationDidReceiveMemoryWarningNotification object:nil];
 #endif
     [NSLayoutConstraint activateConstraints:constraints];
+    self.statusLabel.text = @"Running PocketLeague diagnostics…";
+    self.window = [[UIWindow alloc] initWithWindowScene:(UIWindowScene *)scene];
+    self.window.rootViewController = controller;
+    [self.window makeKeyAndVisible];
 
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         NSDictionary *signedReport = PocketSignedReport();
@@ -287,11 +288,6 @@ static void PocketAppendLoadSample(const PocketDXMTLoadSample *sample, void *con
             ? [NSString stringWithFormat:@"ARM64 AOT failed at case %u", failed]
             : @"ARM64 AOT passed 125 cases";
         NSString *resultName = NSProcessInfo.processInfo.environment[@"POCKET_SIMULATOR_RESULT"];
-        if ([resultName hasPrefix:@"pocket-selftest-"] && ![resultName containsString:@"/"]) {
-            NSString *path = [NSTemporaryDirectory() stringByAppendingPathComponent:resultName];
-            [signedJSON writeToFile:[path stringByAppendingString:@".signed.json"] atomically:YES];
-            [cpu writeToFile:path atomically:YES encoding:NSUTF8StringEncoding error:NULL];
-        }
         NSString *metal = PocketMetalProbe();
         NSProcessInfo *info = NSProcessInfo.processInfo;
         NSUInteger available = os_proc_available_memory();
@@ -328,7 +324,17 @@ static void PocketAppendLoadSample(const PocketDXMTLoadSample *sample, void *con
         NSString *aotDxmt = documents.count ? RunAndSaveAOTDXMT(documents[0]) : @"AOT-to-DXMT report path unavailable";
         message = [NSString stringWithFormat:@"%@\n%@\n\n%@", aotDxmt, dxmt, message];
 #endif
-        dispatch_async(dispatch_get_main_queue(), ^{ self.statusLabel.text = message; });
+        dispatch_async(dispatch_get_main_queue(), ^{
+            self.statusLabel.text = message;
+            if ([resultName hasPrefix:@"pocket-selftest-"] && ![resultName containsString:@"/"]) {
+                NSString *path = [NSTemporaryDirectory() stringByAppendingPathComponent:resultName];
+                BOOL visible = self.window && self.statusLabel.window == self.window
+                    && !self.window.hidden && !self.statusLabel.hidden;
+                NSString *simulatorResult = visible ? cpu : @"Diagnostic label is not attached to a visible window";
+                [signedJSON writeToFile:[path stringByAppendingString:@".signed.json"] atomically:YES];
+                [simulatorResult writeToFile:path atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+            }
+        });
     });
 }
 

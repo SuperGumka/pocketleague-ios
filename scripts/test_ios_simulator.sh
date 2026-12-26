@@ -36,5 +36,5 @@ for (( attempt=0; attempt<30; attempt++ )); do
     fi
     sleep 1
 done
-echo "No CPU self-test result received from the iOS Simulator" >&2
+echo "No visible diagnostic result received from the iOS Simulator" >&2
 exit 1
