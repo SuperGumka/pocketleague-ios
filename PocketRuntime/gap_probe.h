@@ -33,7 +33,7 @@ unsigned pocket_gap_unwind_entry(PocketGapResult *, uint64_t);
 
 double pocket_gap_fp_bridge(uint64_t, double, GapInput *, double);
 int64_t pocket_gap_callback_bridge(uint64_t, GapInput *);
-unsigned pocket_gap_unwind_bridge(PocketGapResult *, const uint64_t *, unsigned, unsigned, unsigned);
+unsigned pocket_gap_unwind_bridge(PocketGapResult *, const uint64_t *, unsigned, unsigned, unsigned, uintptr_t);
 PocketGapResult pocket_run_gaps(int native);
 
 #endif

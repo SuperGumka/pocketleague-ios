@@ -4,7 +4,7 @@
 _Static_assert(offsetof(GapInput, guest_hits) == 8, "fixture ABI counter offset");
 
 #if POCKET_GAP_APPLE_WALK
-#include <unwind.h>
+#include <libunwind.h>
 #endif
 #if POCKET_GAP_NATIVE
 #include <windows.h>
@@ -44,43 +44,40 @@ static NOINLINE unsigned unwind_driver(PocketGapResult *result) {
 }
 
 #if POCKET_GAP_APPLE_WALK
-typedef struct {
-    PocketGapResult *result;
-    uintptr_t entry_cfa;
-} Walk;
-
-static _Unwind_Reason_Code observe_frame(struct _Unwind_Context *context, void *argument) {
-    Walk *walk = argument;
-    PocketGapResult *r = walk->result;
-    uintptr_t function = _Unwind_GetRegionStart(context);
-    uintptr_t cfa = _Unwind_GetCFA(context);
-    if (function == (uintptr_t)pocket_gap_unwind_entry) {
-        r->native_entry_seen = 1;
-        walk->entry_cfa = cfa;
-    } else if (r->native_entry_seen) {
-        if (function == (uintptr_t)unwind_driver) {
-            r->native_caller_seen = 1;
-            if (cfa > walk->entry_cfa && cfa - walk->entry_cfa <= UINT32_MAX) {
-                r->native_step_bytes = (unsigned)(cfa - walk->entry_cfa);
-            }
+static void walk_native_frame(PocketGapResult *result, uintptr_t entry_ip, uintptr_t caller_ip) {
+    unw_context_t context;
+    unw_cursor_t cursor;
+    if (unw_getcontext(&context) || unw_init_local(&cursor, &context)) return;
+    for (unsigned i = 0; i < 8 && unw_step(&cursor) > 0; ++i) {
+        unw_word_t ip;
+        if (unw_get_reg(&cursor, UNW_REG_IP, &ip) || ip != entry_ip) continue;
+        result->native_entry_seen = 1;
+        unw_word_t before, after;
+        if (unw_get_reg(&cursor, UNW_REG_SP, &before) || unw_step(&cursor) <= 0
+                || unw_get_reg(&cursor, UNW_REG_SP, &after)
+                || unw_get_reg(&cursor, UNW_REG_IP, &ip)) return;
+        result->native_caller_seen = ip == caller_ip;
+        if (after > before && after - before <= UINT32_MAX) {
+            result->native_step_bytes = (unsigned)(after - before);
         }
-        return _URC_END_OF_STACK;
+        return;
     }
-    return _URC_NO_REASON;
 }
 #endif
 
 NOINLINE unsigned pocket_gap_unwind_bridge(PocketGapResult *result, const uint64_t *stack,
-                                          unsigned size, unsigned rsp, unsigned allocation) {
+                                          unsigned size, unsigned rsp, unsigned allocation, uintptr_t caller_ip) {
     ++result->unwind_calls;
     if (allocation != 40 || rsp % 16 || rsp > size || size - rsp < allocation + 8) return 1;
     result->guest_frame_bytes = allocation;
     result->guest_rip = stack[(rsp + allocation) / 8];
     result->guest_rsp = rsp + allocation + 8;
 #if POCKET_GAP_APPLE_WALK
-    Walk walk = {.result = result};
-    _Unwind_Backtrace(observe_frame, &walk);
+    uintptr_t entry_ip = (uintptr_t)__builtin_extract_return_addr(__builtin_return_address(0));
+    walk_native_frame(result, entry_ip, caller_ip);
     if (!result->native_entry_seen || !result->native_caller_seen || !result->native_step_bytes) return 2;
+#else
+    (void)caller_ip;
 #endif
     return 0;
 }

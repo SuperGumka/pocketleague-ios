@@ -79,7 +79,9 @@ def validate(report, platform, manifest=None):
     step = unwind.get("native_step_bytes")
     if (not flag(unwind.get("native_entry_seen"), True) or not flag(unwind.get("native_caller_seen"), True)
             or type(step) is not int or step <= 0 or step % 16):
-        raise ValueError("live ARM64 unwind did not cross the generated frame")
+        raise ValueError("live ARM64 unwind did not cross the generated frame "
+                         f"(entry={unwind.get('native_entry_seen')!r}, "
+                         f"caller={unwind.get('native_caller_seen')!r}, step_bytes={step!r})")
     if report.get("status") != "passed" or report.get("errors") != [] or report.get("unavailable") != []:
         raise ValueError("ABI gap report contains errors or unavailable results")
 
@@ -103,7 +105,8 @@ def main():
         validate(json.loads(args.report.read_text(encoding="utf-8-sig")), args.platform, manifest)
     except (ValueError, KeyError, OSError, zipfile.BadZipFile, plistlib.InvalidFileException) as exc:
         parser.exit(1, f"ABI gap report failed: {exc}\n")
-    print(f"Linked ABI gaps verified on {args.platform}: FP 5.25, callbacks 26/-81, live ARM64 unwind")
+    print(f"Linked ABI gaps verified on {args.platform}: FP 5.25, callbacks 26/-81,"
+          f" live ARM64 unwind ({report['unwind']['native_step_bytes']} bytes)")
 
 
 if __name__ == "__main__":

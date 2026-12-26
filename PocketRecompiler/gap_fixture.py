@@ -64,6 +64,7 @@ unsigned pocket_gap_unwind_entry(PocketGapResult *result, uint64_t caller) {
     // Guest call's return word follows the allocation described by the PE.
     uint64_t stack[8] = {0};
     stack[7] = caller;
-    return pocket_gap_unwind_bridge(result, stack, 64, 16, 40);
+    uintptr_t caller_ip = (uintptr_t)__builtin_extract_return_addr(__builtin_return_address(0));
+    return pocket_gap_unwind_bridge(result, stack, 64, 16, 40, caller_ip);
 }
 """
