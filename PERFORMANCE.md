@@ -28,7 +28,19 @@ The new DXMT load control uses a 512 × 512 RGBA8 target, one stable triangle pi
 
 Five-second report samples contain p50/p95 CPU submission time around clear, eight D3D11 draw calls and flush; p50/p95 duration of `IMTLD3D11DeviceContext::WaitUntilGPUIdle`; and p50/p95/p99 offscreen frame intervals. The wait includes synchronization overhead, so it is not GPU-only time. The app samples `MTLDevice.currentAllocatedSize`, `TASK_VM_INFO.phys_footprint`, `NSProcessInfo.thermalState`, UIKit memory-warning notifications, and `CADisplayLink` callbacks. It reports five-second sampled peaks for Metal allocation and process footprint. Display callback gaps are estimates for the app UI and are not DXMT presentation measurements.
 
-The current adapter has no swap chain or present call. DXMT presented and dropped frame counts are not applicable. Per-command-buffer GPU time is marked unavailable; its external method is an Xcode Instruments **Metal System Trace** on a Mac. The user has no Mac. No iPhone sustained run has completed for this version, so there are no measured workload results here. These runs measure this fixed diagnostic scene only and cannot support gameplay performance claims.
+### User-supplied iPhone 13 sustained runs
+
+All three version 2 reports passed `python -m scripts.check_dxmt_report`. They identify hardware `iPhone14,5`, Apple A15 GPU, iOS 27.3, source revision `33d3b79be3e061483b067ddf50243f6776112334`, DXMT revision `894091fc2525a7f3efb711a8f49a7ba0529c0d03`, verified DXMT/Metal interfaces, no fallback, and the exact triangle pixel check. Frame rate below is completed frames divided by the report's actual workload duration. Frame-interval values are the medians across the five-second-window p50 and p95 summaries, not pooled raw-frame percentiles.
+
+| Requested duration | Actual duration | Completed frames | Average completed FPS | Median window p50 interval | Median window p95 interval | Peak sampled Metal allocation | Peak sampled process footprint |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 min | 60.008 s | 2,982 | 49.693 | 20.603 ms | 20.672 ms | 6,193,152 B | 18,613,920 B |
+| 5 min | 300.002 s | 14,894 | 49.646 | 20.607 ms | 20.672 ms | 5,849,088 B | 21,087,904 B |
+| 20 min | 1,200.013 s | 59,730 | 49.774 | 20.609 ms | 20.672 ms | 5,849,088 B | 21,513,888 B |
+
+Across the three runs, median five-second-window CPU submission p50 was 0.0150–0.0161 ms and DXMT completion-wait p50 was 1.0473–1.0556 ms. Maximum reported five-second-window frame-interval p99 was 20.769 ms. Each run recorded zero work-completion deadline overruns, zero UIKit memory warnings, zero lifecycle interruptions, no DXMT errors, thermal state 0 throughout, and no thermal transitions. The display-link callback-gap estimates were 2, 8 and 15 for the 1, 5 and 20 minute runs.
+
+The requested 60 Hz cadence was not reached: completed-frame throughput was about 49.6–49.8 FPS and median window frame intervals were about 20.6 ms. Zero work-completion deadline overruns means each measured D3D11 submission through DXMT idle wait finished within 16.67 ms; it does not mean the frame-start cadence met 60 Hz. GPU-only frame time remains unavailable because the D3D11 context does not expose a matching per-command-buffer Metal interval. DXMT presented/dropped counts are not applicable because this diagnostic is offscreen and has no swap chain. These results describe only this fixed triangle workload, not gameplay.
 
 - Initial goal is stable 30 FPS offline Free Play at roughly 1280 × 720 internal resolution, correct audio, physics and controller behavior, and no memory termination over 30 minutes. Frame budget is about 33.3 ms.
 - Long-term goal is sustained 60 FPS with acceptable quality and thermal behavior. Frame budget is about 16.7 ms.
