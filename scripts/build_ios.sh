@@ -81,7 +81,6 @@ if [[ -n "$dxmt" ]]; then
     cp LICENSE THIRD_PARTY_NOTICES.md "$app/DXMT-Licenses/"
     link_flags+=(-DPOCKET_DXMT=1 "$dxmt/frontend/libPocketDXMT.a"
         "$dxmt/Madeira/app/Madeira/libdxmt_combined.a" -Wl,-dead_strip
-        -Wl,-export_dynamic
         -lc++ -lsqlite3 -lz -framework MetalFX -framework QuartzCore
         -framework IOSurface -framework CoreGraphics)
 fi
@@ -140,6 +139,16 @@ plutil -insert PocketProcessIdentity -string "$process_identity" "$app/Info.plis
 "${compiler[@]}" -I PocketRuntime -c PocketRuntime/process_probe.c -o "$stage/process-probe.o"
 process_symbols=(--symbol _pocket_process_entry --symbol _pocket_process_identity)
 "$python" -m scripts.signed_aot verify object "$stage/process-entry.o" "${process_symbols[@]}"
+if [[ -n "$dxmt" ]]; then
+    # Export the native layer binding for WineMetal's dlsym plus the entries
+    # verified below. Unrelated Windows API exports stay outside this app.
+    for symbol in _macdrv_functions _pocket_abi_lifted _pocket_signed_aot_identity \
+        _pocket_execute_dxgi _pocket_dxgi_identity \
+        "${indirect_symbols[@]}" "${gap_symbols[@]}" "${process_symbols[@]}"; do
+        if [[ "$symbol" != --symbol ]]; then printf '%s\n' "$symbol"; fi
+    done > "$stage/exports.txt"
+    link_flags+=("-Wl,-exported_symbols_list,$stage/exports.txt")
+fi
 "$python" -m scripts.large_aot apple-link "$stage/large/metrics.json" \
     "${compiler[@]}" -fobjc-arc -I PocketRuntime -I PocketGraphics -I fixtures \
     "${launcher_sources[@]}" "${guest_objects[@]}" "$stage/probe.o" \
