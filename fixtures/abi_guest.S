@@ -11,10 +11,17 @@ pocket_abi_entry:
     mov [rsp + 40], rax
     mov rax, [rsp + 128]
     mov [rsp + 48], rax
+#ifdef POCKET_SCALE_TWEAK
+    call abi_nested
+#else
     lea rax, [rip + abi_nested]
     call rax
+#endif
     cvttsd2si rax, xmm0
     add rax, rbx
+#ifdef POCKET_SCALE_TWEAK
+    add rax, POCKET_SCALE_TWEAK
+#endif
     add rsp, 64
     pop rbx
     ret
@@ -32,6 +39,9 @@ abi_nested:
     add rsp, 56
     ret
 
+#ifdef POCKET_SCALE_TWEAK
+.globl abi_service
+#endif
 abi_service:
 #ifdef POCKET_NATIVE_REFERENCE
     mov r10, rsp
@@ -45,3 +55,7 @@ abi_bad_alignment:
     pxor xmm0, xmm0
 #endif
     ret
+#ifdef POCKET_SCALE_TWEAK
+.globl abi_end
+abi_end:
+#endif

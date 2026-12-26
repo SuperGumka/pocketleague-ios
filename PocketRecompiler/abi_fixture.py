@@ -13,7 +13,7 @@ INCOMING = {40, 48, 56}
 OUTGOING = {32, 40, 48}
 
 
-def lift_abi_fixture(image, callback_rva):
+def lift_abi_fixture(image, callback_rva, *, entry_symbol="pocket_abi_lifted", scaled=False):
     base, code = image.synthetic_code()
     if not base <= callback_rva < base + len(code) or code[callback_rva - base] != 0xc3:
         raise LiftError("invalid ABI callback metadata: expected an in-image RET stub")
@@ -98,11 +98,17 @@ def lift_abi_fixture(image, callback_rva):
                 target = pc + ins.size + ops[1].mem.disp
                 if not base <= target < base + len(code):
                     fail("invalid ABI indirect target")
-            elif name == "call" and regs == (X86_REG_RAX,) and target is not None and not called:
+            elif name == "call" and not called and (regs == (X86_REG_RAX,) and target is not None
+                    or scaled and target is None and len(ops) == 1 and ops[0].type == X86_OP_IMM):
+                direct = target is None
+                if direct:
+                    target = ops[0].imm
                 if depth % 16 != 8 or frame < 32 or slots != OUTGOING:
                     fail("invalid ABI call alignment, shadow space or argument slots")
                 callee_sp = f"sp - {depth // 8 + 1}"
                 if target == callback_rva:
+                    if direct:
+                        fail("ABI service requires a resolved indirect call")
                     lines.append(f"abi_service(g, {callee_sp});")
                     calls.add(target)
                 else:
@@ -114,6 +120,9 @@ def lift_abi_fixture(image, callback_rva):
                 converted = True
             elif name == "add" and regs == (X86_REG_RAX, X86_REG_RBX) and converted:
                 lines.append("g->rax += g->rbx;")
+            elif (scaled and name == "add" and regs == (X86_REG_RAX, None)
+                  and converted and immediate is not None and 1 <= immediate <= 64):
+                lines.append(f"g->rax += {immediate};")
             elif name == "ret" and not ops:
                 if depth or frame or saved or not called or (entry == image.entry and not converted):
                     fail("invalid ABI return state")
@@ -130,7 +139,8 @@ def lift_abi_fixture(image, callback_rva):
     for entry, lines in reversed(tuple(functions.items())):
         result.extend([f"static void abi_fn_{entry:x}(AbiState *g, unsigned sp) {{",
                        *(f"    {line}" for line in lines), "}"])
-    result.extend(["uint64_t pocket_abi_lifted(uint64_t a, double b, const uint64_t *p, uint64_t d,",
+    abi = "ABI_WINDOWS " if scaled else ""
+    result.extend([f"{abi}uint64_t {entry_symbol}(uint64_t a, double b, const uint64_t *p, uint64_t d,",
                    "                           uint64_t e, double f, const uint64_t *q) {",
                    "    AbiState g = {.rcx = a, .xmm1 = b, .r8 = p, .r9 = d, .rbx = ABI_RBX_SENTINEL};",
                    "    g.stack[ABI_ROOT_SP + 5] = e;",

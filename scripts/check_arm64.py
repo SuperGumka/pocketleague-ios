@@ -63,11 +63,11 @@ def check(path):
     print(f"ARM64 emulation verified {count} vectors")
 
 
-def check_bridge(path):
+def check_bridge(path, instruction_limit=10000):
     cpu, entry, stack, stop = load(path)
     cpu.reg_write(UC_ARM64_REG_LR, stop)
     cpu.reg_write(UC_ARM64_REG_SP, stack + 0xFFF0)
-    cpu.emu_start(entry, stop, count=10000)
+    cpu.emu_start(entry, stop, count=instruction_limit)
     result = cpu.reg_read(UC_ARM64_REG_X0)
     if cpu.reg_read(UC_ARM64_REG_PC) != stop or result:
         raise RuntimeError(f"ARM64 bridge checks failed (result {result})")

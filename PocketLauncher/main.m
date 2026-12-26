@@ -5,10 +5,13 @@
 #include "signed_probe.h"
 #import <TargetConditionals.h>
 #import <sys/sysctl.h>
+#import <mach/mach.h>
+#if POCKET_LARGE_AOT
+#include "large_fixture.h"
+#endif
 #if POCKET_DXMT
 #include "dxmt_probe.h"
 #import <Metal/Metal.h>
-#import <mach/mach.h>
 #endif
 
 #if POCKET_DXMT
@@ -30,6 +33,9 @@ static NSString *PocketBytesAsString(const uint8_t bytes[4]) {
     return [NSString stringWithFormat:@"%02x%02x%02x%02x", bytes[0], bytes[1], bytes[2], bytes[3]];
 }
 
+#endif
+
+#if POCKET_DXMT || POCKET_LARGE_AOT
 static NSDictionary *PocketProcessMemory(void) {
     task_vm_info_data_t vm = {0};
     mach_msg_type_number_t count = TASK_VM_INFO_COUNT;
@@ -79,6 +85,33 @@ static NSDictionary *PocketSignedReport(void) {
         @"cases": cases
     };
 }
+
+#if POCKET_LARGE_AOT
+static NSDictionary *PocketLargeAOTReport(void) {
+    NSBundle *bundle = NSBundle.mainBundle;
+    NSString *expected = [bundle objectForInfoDictionaryKey:@"PocketLargeAOTIdentity"];
+    if (![expected isKindOfClass:NSString.class]) expected = nil;
+    NSDictionary *before = PocketProcessMemory();
+    NSTimeInterval start = NSProcessInfo.processInfo.systemUptime;
+    PocketLargeResult result = pocket_run_large(expected.UTF8String);
+    NSTimeInterval elapsed = NSProcessInfo.processInfo.systemUptime - start;
+    NSDictionary *after = PocketProcessMemory();
+    return @{
+        @"schema_version": @1, @"status": @(result.status),
+        @"hardware_model": PocketHardwareModel(), @"ios": UIDevice.currentDevice.systemVersion,
+        @"platform": TARGET_OS_SIMULATOR ? @"simulator" : @"iphoneos",
+        @"app_build": [bundle objectForInfoDictionaryKey:@"CFBundleVersion"] ?: @"",
+        @"source_revision": [bundle objectForInfoDictionaryKey:@"PocketSignedAOTSource"] ?: @"",
+        @"sdk": [bundle objectForInfoDictionaryKey:@"PocketSignedAOTSDK"] ?: @"",
+        @"fixture_sha256": [NSString stringWithUTF8String:pocket_large_identity],
+        @"expected_sha256": expected ?: @"", @"workers": @(pocket_large_count),
+        @"calls": @(result.calls), @"checksum": @(result.checksum), @"execution_ms": @(elapsed * 1000),
+        @"footprint_before": before[@"process_footprint_bytes"] ?: NSNull.null,
+        @"footprint_after": after[@"process_footprint_bytes"] ?: NSNull.null,
+        @"jit_used": @NO, @"dynamic_executable_mapping": @NO, @"fallback_used": @NO
+    };
+}
+#endif
 
 #if POCKET_DXMT
 static NSString *RunAndSaveDXMT(NSURL *documents) {
@@ -283,6 +316,11 @@ static void PocketAppendLoadSample(const PocketDXMTLoadSample *sample, void *con
         NSData *signedJSON = [NSJSONSerialization dataWithJSONObject:signedReport
             options:NSJSONWritingPrettyPrinted error:NULL];
         BOOL signedPassed = [signedReport[@"status"] isEqual:@"passed"];
+#if POCKET_LARGE_AOT
+        NSDictionary *largeReport = PocketLargeAOTReport();
+        NSData *largeJSON = [NSJSONSerialization dataWithJSONObject:largeReport
+            options:NSJSONWritingPrettyPrinted error:NULL];
+#endif
         unsigned failed = pocket_selftest();
         NSString *cpu = failed
             ? [NSString stringWithFormat:@"ARM64 AOT failed at case %u", failed]
@@ -307,6 +345,17 @@ static void PocketAppendLoadSample(const PocketDXMTLoadSample *sample, void *con
             [NSString stringWithFormat:@"Linked AOT ABI failed (%@)", signedReport[@"status"]];
         NSLog(@"%@", signedStatus);
         message = [NSString stringWithFormat:@"%@\n\n%@", signedStatus, message];
+#if POCKET_LARGE_AOT
+        if (documents.count) {
+            [largeJSON writeToURL:[documents[0] URLByAppendingPathComponent:@"pocket-large-aot-report.json"]
+                atomically:YES];
+        }
+        NSString *largeStatus = [largeReport[@"status"] isEqual:@"passed"]
+            ? @"Large linked AOT passed"
+            : [NSString stringWithFormat:@"Large linked AOT failed (%@)", largeReport[@"status"]];
+        NSLog(@"%@", largeStatus);
+        message = [NSString stringWithFormat:@"%@\n%@", largeStatus, message];
+#endif
         NSDictionary *record = @{
             @"cpu": cpu,
             @"metal": metal,
@@ -332,6 +381,9 @@ static void PocketAppendLoadSample(const PocketDXMTLoadSample *sample, void *con
                     && !self.window.hidden && !self.statusLabel.hidden;
                 NSString *simulatorResult = visible ? cpu : @"Diagnostic label is not attached to a visible window";
                 [signedJSON writeToFile:[path stringByAppendingString:@".signed.json"] atomically:YES];
+#if POCKET_LARGE_AOT
+                [largeJSON writeToFile:[path stringByAppendingString:@".large.json"] atomically:YES];
+#endif
                 [simulatorResult writeToFile:path atomically:YES encoding:NSUTF8StringEncoding error:NULL];
             }
         });

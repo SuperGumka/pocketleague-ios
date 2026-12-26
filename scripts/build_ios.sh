@@ -48,7 +48,7 @@ fi
 "$python" -m scripts.build prepare
 signed_identity=$("$python" -m scripts.signed_aot prepare)
 
-out="out/ios/$mode"
+out="${POCKET_IOS_OUTPUT_DIR:-out/ios/$mode}"
 mkdir -p "$out"
 stage=$(mktemp -d "$out/.stage.XXXXXX")
 trap 'rm -rf -- "$stage"' EXIT
@@ -83,6 +83,16 @@ fi
 compiler=(xcrun --sdk "$sdk" clang "${flags[@]}" -isysroot "$sysroot" -O2 -Wall -Wextra)
 "${compiler[@]}" -I PocketRuntime -c out/synthetic-v1/guest.c -o "$stage/guest.o"
 guest_objects=("$stage/guest.o")
+large_count=${POCKET_LARGE_COUNT:-12}
+large_opt=${POCKET_LARGE_OPT:-O2}
+case "$large_opt" in O0|O2) ;; *) echo 'Large fixture optimization must be O0 or O2' >&2; exit 2 ;; esac
+if [[ "$large_count" != 0 ]]; then
+    large_identity=$("$python" -m scripts.large_aot apple-objects "$large_count" "$stage/large" \
+        "${compiler[@]}" "-$large_opt")
+    guest_objects+=("$stage"/large/lifted-*.o)
+    link_flags+=(-DPOCKET_LARGE_AOT=1)
+    plutil -insert PocketLargeAOTIdentity -string "$large_identity" "$app/Info.plist"
+fi
 if [[ -n "$dxmt" ]]; then
     "${compiler[@]}" -I PocketRuntime -c out/synthetic-v1/dxmt-guest.c -o "$stage/dxmt-guest.o"
     guest_objects+=("$stage/dxmt-guest.o")
@@ -91,7 +101,8 @@ fi
 "${compiler[@]}" -I fixtures -c out/synthetic-v1/signed-ios/signed.c -o "$stage/signed-guest.o"
 "$python" -m scripts.signed_aot verify object "$stage/signed-guest.o"
 "${compiler[@]}" -I fixtures -c PocketRuntime/signed_probe.c -o "$stage/signed-probe.o"
-"${compiler[@]}" -fobjc-arc -I PocketRuntime -I PocketGraphics \
+"$python" -m scripts.large_aot apple-link "$stage/large/metrics.json" \
+    "${compiler[@]}" -fobjc-arc -I PocketRuntime -I PocketGraphics -I fixtures \
     PocketLauncher/main.m PocketGraphics/metal_probe.m "${guest_objects[@]}" "$stage/probe.o" \
     "$stage/signed-guest.o" "$stage/signed-probe.o" "${link_flags[@]}" -o "$app/PocketLeague"
 "$python" -m scripts.signed_aot verify executable "$app/PocketLeague"
@@ -114,6 +125,9 @@ if [[ "$mode" == ipa || "$mode" == sideload ]]; then
     fi
     ditto -c -k --keepParent "$stage/Payload" "$stage/PocketLeague.ipa"
     "$python" -m scripts.validate_ipa "$stage/PocketLeague.ipa" "${validation_args[@]}"
+    if [[ -f "$stage/large/metrics.json" ]]; then
+        cp "$stage/large/metrics.json" "$out/large-aot-metrics.json"
+    fi
     mv -f "$stage/PocketLeague.ipa" "$out/PocketLeague.ipa"
     echo "Packaged $out/PocketLeague.ipa"
 else

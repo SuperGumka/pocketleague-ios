@@ -135,10 +135,22 @@ def build(args):
         output = directory / f"arm64-{args.cpu or 'generic'}.elf"
         stats["arm64_seconds"] = build_artifact(output, inputs, [
             *CLANG, "-target", "aarch64-linux-musl", *cpu, *options, "-ffreestanding",
-            "-fno-stack-protector", "-fno-unwind-tables", "-fno-asynchronous-unwind-tables",
+            "-fno-sanitize=all", "-fno-stack-protector", "-fno-unwind-tables",
+            "-fno-asynchronous-unwind-tables",
             "-nostdlib", "-static", "-fno-pic", "-Wl,-e,pocket_execute", SOURCE,
             "-o", "{output}",
         ])
+        bridge_mock = ROOT / "fixtures" / "dxmt_bridge_mock.c"
+        stats["arm64_bridge_seconds"] = build_artifact(
+            directory / f"arm64-bridge-{args.cpu or 'generic'}.elf",
+            [DXMT_SOURCE, bridge_mock, RUNTIME / "pocket_runtime.h"],
+            [
+                *CLANG, "-target", "aarch64-linux-musl", *cpu, *options,
+                "-DPOCKET_FREESTANDING", "-ffreestanding", "-fno-sanitize=all", "-fno-stack-protector",
+                "-nostdlib", "-static", "-fno-pic", "-Wl,-e,pocket_bridge_selftest",
+                DXMT_SOURCE, bridge_mock, "-o", "{output}",
+            ],
+        )
     else:
         target = ["-target", "x86_64-windows-msvc"] if WINDOWS and X64 else []
         output = host_library(args.opt, args.thin_lto)

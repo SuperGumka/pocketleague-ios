@@ -34,6 +34,7 @@ jobs:
           python -m pip install --only-binary=:all: unicorn==2.1.4
           python -m scripts.build arm64 --cpu apple-a15
           python -m scripts.check_arm64 out/synthetic-v1/O2/arm64-apple-a15.elf
+          python -m scripts.check_arm64 --bridge out/synthetic-v1/O2/arm64-bridge-apple-a15.elf
           python -m scripts.build ios-object
   ios:
     name: Build iPhone IPA
@@ -74,3 +75,12 @@ jobs:
         run: |
           bash scripts/build_ios.sh simulator
           bash scripts/test_ios_simulator.sh
+      - name: Measure larger AOT IPA sizes
+        if: github.ref_name == 'signed-aot-diagnostic'
+        run: bash scripts/measure_large_ipas.sh
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: github.ref_name == 'signed-aot-diagnostic'
+        with:
+          name: PocketLeague-Large-AOT-Metrics
+          path: out/large-ios/metrics.json
+          if-no-files-found: error

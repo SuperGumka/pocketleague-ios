@@ -49,6 +49,7 @@ class Image:
         self.entry, = self.unpack("<I", optional + 16)
         self.image_base, = self.unpack("<Q", optional + 24)
         image_size, self.header_size = self.unpack("<II", optional + 56)
+        self.image_size = image_size
         directory_count, = self.unpack("<I", optional + 108)
         if directory_count > (optional_size - 112) // 8:
             raise PEError("truncated PE data directories")
