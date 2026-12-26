@@ -7,6 +7,13 @@ import re
 
 
 def check(report):
+    boolean_flags = {
+        "dxmt_metal_interface_verified",
+        "fallback_attempted",
+        "shaders_created_from_dxbc",
+        "pipeline_and_draw_verified_by_pixels",
+        "readback_mapped",
+    }
     expected = {
         "schema_version": 1,
         "status": "passed",
@@ -27,6 +34,8 @@ def check(report):
     }
     for key, value in expected.items():
         actual = report.get(key)
+        if key in boolean_flags and type(actual) is int and actual in (0, 1):
+            actual = bool(actual)
         if type(actual) is not type(value) or actual != value:
             raise ValueError(f"{key} must be {value!r} (observed {actual!r})")
     if not re.fullmatch(r"[a-f0-9]{40}", report.get("source_revision", "")):
