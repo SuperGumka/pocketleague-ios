@@ -15,7 +15,8 @@ class LiftError(ValueError):
 
 INTEGER = {X86_REG_EAX: "eax", X86_REG_ECX: "ecx", X86_REG_EDX: "edx", X86_REG_R8D: "r8d"}
 VECTOR = {X86_REG_XMM0: "xmm0", X86_REG_XMM1: "xmm1"}
-ENTRY_DEFINED = {"ecx", "edx"}
+# Supplied by the generated entry wrapper, not recovered from guest instructions.
+ENTRY_DEFINED = {"ecx", "edx", "buffer", "host_context"}
 BUFFER_SIZE = 36
 MAX_INSTRUCTIONS = 256
 
