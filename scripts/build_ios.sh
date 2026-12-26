@@ -65,6 +65,7 @@ if [[ -n "$dxmt" ]]; then
     plutil -insert PocketSourceRevision -string "$revision" "$app/Info.plist"
     mkdir "$app/DXMT-Licenses"
     cp "$dxmt/Madeira/dxmt/"{LICENSE,LICENSE.OLD,LICENSE-MADEIRA.md,LICENSE-BCD.md,COPYING.GPL-3.0,COPYING.LIB} "$app/DXMT-Licenses/"
+    cp "$dxmt/Madeira/toolchains/llvm-project/llvm/LICENSE.TXT" "$app/DXMT-Licenses/LLVM-LICENSE.txt"
     cp LICENSE THIRD_PARTY_NOTICES.md "$app/DXMT-Licenses/"
     link_flags+=(-DPOCKET_DXMT=1 "$dxmt/frontend/libPocketDXMT.a"
         "$dxmt/Madeira/app/Madeira/libdxmt_combined.a" -Wl,-dead_strip

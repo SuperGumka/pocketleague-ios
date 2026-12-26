@@ -1,12 +1,21 @@
 #include "dxmt_probe.h"
 
 #include "d3d11_device.hpp"
+#include "d3d11_swapchain.hpp"
 #include "dxgi_object.hpp"
 #include <cstring>
 
 namespace dxmt {
 extern "C" HRESULT WINAPI D3D11CoreCreateDevice(IDXGIFactory *, IDXGIAdapter *, UINT,
     const D3D_FEATURE_LEVEL *, UINT, ID3D11Device **);
+
+HRESULT CreateSwapChain(IDXGIFactory1 *, MTLD3D11Device *, HWND, const DXGI_SWAP_CHAIN_DESC1 *,
+                        const DXGI_SWAP_CHAIN_FULLSCREEN_DESC *, IDXGISwapChain1 **out) {
+    if (out) *out = nullptr;
+    return E_NOTIMPL;
+}
+
+UINT RottrTargetHeight(MTLD3D11Device *, const D3D11_TEXTURE2D_DESC1 &) { return 0; }
 }
 
 namespace {
@@ -69,8 +78,19 @@ extern "C" int madeira_ir_convert(void *) {
     return static_cast<int32_t>(0xc0000002u); // STATUS_NOT_IMPLEMENTED
 }
 
-// A standalone native probe has no Wine WoW64 guest arena.
-extern "C" unsigned long ios_wow_base() { return 0; }
+// These unused Madeira services are outside the offscreen diagnostic.
+extern "C" {
+unsigned long ios_wow_base() { return 0; }
+int32_t NtSetEvent(void *, void *) { return static_cast<int32_t>(0xc0000002u); }
+int ios_frame_stats_on = 0;
+void ios_frame_game_tick() {}
+void ios_frame_encode_present(int) {}
+void ios_frame_drawable_wait(unsigned long long) {}
+void ios_frame_gpu(unsigned long long, unsigned long long) {}
+void ios_frame_note_display(int, int, int) {}
+void ios_frame_limiter(unsigned long long) {}
+void ios_frame_pass(unsigned, unsigned, unsigned, unsigned) {}
+}
 
 PocketDXMTResult PocketRunDXMT(void *metal_device, const void *vs_bytes, size_t vs_size,
                             const void *ps_bytes, size_t ps_size) {
