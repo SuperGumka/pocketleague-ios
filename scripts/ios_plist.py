@@ -15,6 +15,8 @@ def build_info(bundle):
         "CFBundleVersion": "1",
         "MinimumOSVersion": "17.0",
         "UIDeviceFamily": [1],
+        "UIFileSharingEnabled": True,
+        "LSSupportsOpeningDocumentsInPlace": True,
         "UILaunchScreen": {},
         "UIApplicationSceneManifest": {
             "UIApplicationSupportsMultipleScenes": False,

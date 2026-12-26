@@ -13,13 +13,13 @@ case "$mode" in
         bundle_platform=iPhoneSimulator
         flags=(-target arm64-apple-ios17.0-simulator)
         ;;
-    device|ipa)
+    device|ipa|sideload)
         sdk=iphoneos
         bundle_platform=iPhoneOS
         flags=(-target arm64-apple-ios17.0 -mcpu=apple-a15)
         ;;
     *)
-        echo "Usage: bash scripts/build_ios.sh [device|simulator|ipa]" >&2
+        echo "Usage: bash scripts/build_ios.sh [device|simulator|ipa|sideload]" >&2
         exit 2
         ;;
 esac
@@ -62,14 +62,20 @@ if [[ "$mode" == ipa ]]; then
     cp "$POCKET_PROVISION_PROFILE" "$app/embedded.mobileprovision"
     codesign --force --sign "$POCKET_SIGN_IDENTITY" --entitlements "$stage/entitlements.plist" "$app"
     codesign --verify --strict "$app"
+elif [[ "$mode" == simulator ]]; then
+    codesign --force --sign - "$app"
+fi
+
+if [[ "$mode" == ipa || "$mode" == sideload ]]; then
+    validation_args=(--bundle "$bundle")
+    if [[ "$mode" == sideload ]]; then
+        validation_args+=(--for-sideloading)
+    fi
     ditto -c -k --keepParent "$stage/Payload" "$stage/PocketLeague.ipa"
-    "$python" -m scripts.validate_ipa "$stage/PocketLeague.ipa" --bundle "$bundle"
+    "$python" -m scripts.validate_ipa "$stage/PocketLeague.ipa" "${validation_args[@]}"
     mv -f "$stage/PocketLeague.ipa" "$out/PocketLeague.ipa"
     echo "Packaged $out/PocketLeague.ipa"
 else
-    if [[ "$mode" == simulator ]]; then
-        codesign --force --sign - "$app"
-    fi
     ditto "$app" "$out/PocketLeague.app"
     echo "Built $out/PocketLeague.app"
 fi

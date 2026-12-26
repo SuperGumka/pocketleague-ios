@@ -10,11 +10,10 @@
 
 Run the signed app on the standard iPhone 13 and record the iOS version, build revision, GPU family, AOT result, Metal readback, timing availability, process memory sample and thermal state. The Metal diagnostic measures a single offscreen draw and blit. A later trace should exercise DXMT's actual D3D11 workload.
 
-1. Select Xcode with an iOS SDK compatible with iOS 27.3. Set the local signing variables from a profile covering the phone. Run `bash scripts/build_ios.sh ipa` and retain the printed validation sizes.
-2. Pair and unlock the iPhone. Check the model and iOS version with `xcrun devicectl device info details --device "<device-id>"`. Install the signed app extracted from the IPA with the command in the README.
-3. Launch with `xcrun devicectl device process launch --device "<device-id>" "<bundle-id>"`. Record the screen and confirm the AOT and Metal messages.
-4. Copy `Documents/pocket-diagnostic.json` from the app data container with the command in the README. Keep any screenshot and device logs locally.
-5. Capture a repeated draw workload with Instruments Game Performance and Metal System Trace. Record CPU/GPU time, process footprint, Metal allocations and thermal state. The current one-draw control cannot establish sustained frame rate.
+1. Download the `PocketLeague-iPhone` artifact from the GitHub Actions run. Extract `PocketLeague.ipa` and use the Windows sideloading steps in the [README](../README.md).
+2. Check the model and iOS version under **Settings → General → About**. Open PocketLeague and confirm the AOT and Metal messages.
+3. Save a screenshot and copy `pocket-diagnostic.json` from **Files → On My iPhone → PocketLeague**. Record the GitHub run link and any installation or launch errors.
+4. When a Mac is available for profiling, capture a repeated draw workload with Instruments Game Performance and Metal System Trace. Record CPU/GPU time, process footprint, Metal allocations and thermal state. The diagnostic measures only one draw and reports a point sample of memory and thermal state.
 
 The deterministic Metal control expects corner RGBA `00 00 ff ff` and center RGBA `00 ff 00 ff`. Its status is separate from the Windows D3D11 WARP reference. No current iOS probe invokes DXMT.
 

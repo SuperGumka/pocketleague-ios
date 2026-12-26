@@ -30,9 +30,14 @@ On Windows with Visual Studio C++ Build Tools and a Windows SDK, run the windowl
 python -m scripts.build_d3d11
 ```
 
-## Build the iOS diagnostic app
+## Build on GitHub and install from Windows
 
-On an Apple Silicon Mac with Xcode selected, run `bash scripts/build_ios.sh device` to build the unsigned iPhone app or `bash scripts/build_ios.sh simulator` for the ARM64 Simulator. Run `bash scripts/test_ios_simulator.sh` after the Simulator build to verify the CPU self-test. If Python 3.12 is available as `python`, set `POCKET_PYTHON=python`. The app statically links the guest lift and reports the CPU and direct Metal readback results. To build a development IPA on a Mac with a matching Apple signing identity and profile, set `POCKET_BUNDLE_ID`, `POCKET_SIGN_IDENTITY` and `POCKET_PROVISION_PROFILE`, then run `bash scripts/build_ios.sh ipa`. The output is `out/ios/ipa/PocketLeague.ipa`.
+1. Open [PocketLeague synthetic tests](https://github.com/SuperGumka/pocketleague-ios/actions/workflows/synthetic.yml) and select the latest run on `main`. Use **Run workflow** if you need a fresh build. The **Build iPhone IPA** job uses a GitHub Xcode 27 runner.
+2. Download **PocketLeague-iPhone** from the run's **Artifacts** section and extract `PocketLeague.ipa` from the ZIP. GitHub builds the IPA for Apple ARM64. A Windows sideloading tool signs it with your Apple account before installation. [GitHub artifact downloads](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/download-workflow-artifacts)
+3. Use your existing Windows sideloading tool, or install AltStore Classic using AltServer on Windows. Transfer the IPA to the iPhone, then open **AltStore → My Apps → +** and select it. Follow the tool's prompts for Apple signing and Developer Mode. [AltStore setup on Windows](https://faq.altstore.io/altstore-classic/how-to-install-altstore-windows)
+4. Open PocketLeague on your iPhone 13 and check for **ARM64 AOT passed 125 cases** and **Metal triangle passed**. Take a screenshot and save `pocket-diagnostic.json` from **Files → On My iPhone → PocketLeague**. Include the iOS version and the GitHub run link. [Device checklist](docs/IPHONE_13.md)
+
+For manual builds on a Mac, `bash scripts/build_ios.sh sideload` produces the same IPA layout. The `ipa` mode signs locally using `POCKET_BUNDLE_ID`, `POCKET_SIGN_IDENTITY`, and `POCKET_PROVISION_PROFILE`.
 
 ## Inspect an authorized local installation
 
@@ -49,22 +54,3 @@ The PE report describes the executable format, ABI-relevant directory presence a
 - [Architecture](ARCHITECTURE.md) and [recompiler evaluation](docs/RECOMPILER_EVALUATION.md)
 - [Device compatibility](docs/IPHONE_13.md) and [performance](PERFORMANCE.md)
 - [Dependencies](DEPENDENCIES.md), [licenses](THIRD_PARTY_NOTICES.md) and [roadmap](ROADMAP.md)
-
-## iPhone 13 diagnostic run
-
-On a Mac with a compatible Xcode and Apple SDK, set `POCKET_BUNDLE_ID`, `POCKET_SIGN_IDENTITY` and `POCKET_PROVISION_PROFILE` to values from a local profile covering the phone. Run `bash scripts/build_ios.sh ipa`. The command verifies the code signature, bundle ID, iPhoneOS platform, ARM64 executable and IPA layout, then prints package size. Keep signing material on the Mac.
-
-Extract `Payload/PocketLeague.app` from `out/ios/ipa/PocketLeague.ipa` and run the commands below with a paired, unlocked iPhone 13. The app writes `pocket-diagnostic.json` with AOT and direct Metal control results, expected RGBA pixels, iOS version, a memory sample and thermal state.
-
-```sh
-mkdir -p private
-mkdir -p out/ios/ipa/install
-unzip -q out/ios/ipa/PocketLeague.ipa -d out/ios/ipa/install
-xcrun devicectl list devices
-xcrun devicectl device info details --device "<device-id>"
-xcrun devicectl device install app --device "<device-id>" out/ios/ipa/install/Payload/PocketLeague.app
-xcrun devicectl device process launch --device "<device-id>" "<bundle-id>"
-xcrun devicectl device copy from --device "<device-id>" --domain-type appDataContainer --domain-identifier "<bundle-id>" --source Documents/pocket-diagnostic.json --destination private/pocket-diagnostic.json
-```
-
-Save a screenshot and a Game Performance or Metal System Trace capture for frame timing, footprint and GPU allocations. [Device checklist](docs/IPHONE_13.md)

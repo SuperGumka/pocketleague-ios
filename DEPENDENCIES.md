@@ -9,9 +9,9 @@
 | Zig | 0.15.2 | Packaged Clang and LLD for COFF, PE, native hosts and ARM64 ELF |
 | Unicorn | 2.1.4, optional | ARM64 execution in a test harness |
 | Visual Studio and Windows SDK | 2022 v17.14.36 used locally | Native D3D11 reference with HLSL compiler and WARP |
-| Apple SDK | Xcode 27 preferred where installed | Native iOS ARM64 compile, SDK link and local signing |
+| Apple SDK | Xcode 27, with 27.3 selected when present | Native iOS ARM64 compile and SDK link on GitHub |
 
-Dependency versions are in [requirements-build.txt](requirements-build.txt) and [the CI workflow](.github/workflows/synthetic.yml). The workflow uses `macos-26`, checks for a usable Xcode 27 installation and otherwise uses that runner's selected Xcode. Exact Xcode availability and SDK versions depend on the assigned image. The build prints the selected version. [GitHub runner images and labels](https://github.com/actions/runner-images), [macOS image release notes](https://github.com/actions/runner-images/releases)
+Dependency versions are in [requirements-build.txt](requirements-build.txt) and [the CI workflow](.github/workflows/synthetic.yml). The iPhone job runs on `xcode-27` and prints the selected Xcode and iOS SDK versions. [GitHub Xcode 27 runner image](https://blog.github.com/changelog/2026-10-15-xcode-27-runner-image-generally-available/)
 
 ## Reviewed upstream revisions
 

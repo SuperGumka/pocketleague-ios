@@ -14,15 +14,15 @@
 | Gate | State |
 | --- | --- |
 | AOT fixture | Passed locally on Windows x64 and ARM64 emulation as recorded above |
-| Apple SDK compile and link | Pending macOS execution |
-| IPA packaging | Scripted, pending macOS execution |
-| IPA signing | Scripted for a local identity and profile, pending signing credentials |
+| Apple SDK compile and link | Configured on the GitHub Xcode 27 runner |
+| IPA packaging | GitHub job validates and uploads `PocketLeague-iPhone` |
+| IPA signing | Windows sideloading tool signs with the user's Apple account |
 | iPhone 13 install and launch | Pending a paired device |
 | DXMT to Metal | Pending native DXMT integration and device test |
 | Rocket League executable | No authorized installation available in this workspace |
 | Free Play | Pending |
 | Sustained gameplay | Pending |
 
-This Windows environment has no configured Mac runner or physical iPhone test connection. GitHub Actions runs 51865161580 and 51866033529 failed before scheduling jobs, so they provide no Apple SDK link evidence. Repository Actions are enabled. The pre-job failure reason remains unresolved. The iOS app exercises a direct Metal triangle control. It does not call DXMT.
+Earlier Actions runs failed to parse the unquoted install command containing `--only-binary=:all:`. The command now uses a YAML block scalar. The iPhone job uploads its IPA before the simulator test. Physical device validation requires installing it via Windows, then collecting the diagnostic record. The iOS app exercises a direct Metal triangle control. DXMT integration remains open.
 
 The Windows Rocket League executable and game data were unavailable. Its current import graph, control-flow recovery, shader compatibility, officially supported offline startup and Free Play behavior are unknown. The synthetic runtime cannot load or launch the game.
