@@ -14,15 +14,18 @@
 | Gate | State |
 | --- | --- |
 | AOT fixture | Passed locally on Windows x64 and ARM64 emulation as recorded above |
-| Apple SDK compile and link | Configured on the GitHub Xcode 27 runner |
-| IPA packaging | GitHub job validates and uploads `PocketLeague-iPhone` |
-| IPA signing | Windows sideloading tool signs with the user's Apple account |
-| iPhone 13 install and launch | Pending a paired device |
+| Apple SDK compile and link | Passed on the GitHub Xcode 27 runner in run 51867917315 |
+| IPA packaging | GitHub artifact downloaded and validated as an iPhone ARM64 executable |
+| IPA signing and installation | Sideloaded copy launched on the user's iPhone |
+| iPhone 13 install and launch | User supplied a screenshot and app diagnostic from iOS 27.3 |
+| Direct Metal control | Passed 64 × 64 triangle pixel readback on the iPhone |
 | DXMT to Metal | Pending native DXMT integration and device test |
 | Rocket League executable | No authorized installation available in this workspace |
 | Free Play | Pending |
 | Sustained gameplay | Pending |
 
-Earlier Actions runs failed to parse the unquoted install command containing `--only-binary=:all:`. The command now uses a YAML block scalar. The iPhone job uploads its IPA before the simulator test. Physical device validation requires installing it via Windows, then collecting the diagnostic record. The iOS app exercises a direct Metal triangle control. DXMT integration remains open.
+The user supplied `pocket-diagnostic.json` and a screenshot from the installed app. They show `ARM64 AOT passed 125 cases`, `Metal triangle passed`, RGBA corner `0000ffff`, RGBA center `00ff00ff`, and Apple GPU family 8 support. The record reports iOS 27.3, available process memory of 2,190,408,056 bytes, thermal state 0, Metal allocation of 442,368 bytes, and GPU time of 0.187 ms for this single draw. The app records the generic device model `iPhone`, so the diagnostic file alone does not establish the hardware model. The reported phone is the standard iPhone 13.
+
+The app's native execution and direct Metal control have device evidence. DXMT integration remains open. Frame pacing, process footprint, sustained thermal behavior, Free Play, and Rocket League executable compatibility are unmeasured.
 
 The Windows Rocket League executable and game data were unavailable. Its current import graph, control-flow recovery, shader compatibility, officially supported offline startup and Free Play behavior are unknown. The synthetic runtime cannot load or launch the game.
