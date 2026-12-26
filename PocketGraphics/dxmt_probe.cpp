@@ -83,6 +83,8 @@ extern "C" {
 unsigned long ios_wow_base() { return 0; }
 int32_t NtSetEvent(void *, void *) { return static_cast<int32_t>(0xc0000002u); }
 int ios_frame_stats_on = 0;
+volatile int ios_exc_msg_count = 0;
+unsigned long long ios_fps_cap_dxmt_pace() { return 0; }
 void ios_frame_game_tick() {}
 void ios_frame_encode_present(int) {}
 void ios_frame_drawable_wait(unsigned long long) {}
