@@ -62,7 +62,7 @@ plutil -insert PocketSignedAOTSDK -string "$sdk $sdk_version" "$app/Info.plist"
 plutil -insert PocketSignedAOTSource -string "$(git rev-parse HEAD)" "$app/Info.plist"
 
 link_flags=(-framework Foundation -framework UIKit -framework Metal)
-presentation_sources=()
+launcher_sources=(PocketLauncher/main.m PocketGraphics/metal_probe.m)
 if [[ -n "$dxmt" ]]; then
     for shader in triangle.vs.dxbc triangle.ps.dxbc; do
         cp "$POCKET_DXBC_DIR/$shader" "$app/$shader"
@@ -74,7 +74,7 @@ if [[ -n "$dxmt" ]]; then
     presentation_identity=$("$python" -m scripts.prepare_dxgi)
     plutil -insert PocketDXGIIdentity -string "$presentation_identity" "$app/Info.plist"
     plutil -insert PocketDXMTRevision -string "$(git -C "$dxmt/Madeira/dxmt" rev-parse HEAD)" "$app/Info.plist"
-    presentation_sources=(PocketLauncher/presentation.m)
+    launcher_sources+=(PocketLauncher/presentation.m)
     mkdir "$app/DXMT-Licenses"
     cp "$dxmt/Madeira/dxmt/"{LICENSE,LICENSE.OLD,LICENSE-MADEIRA.md,LICENSE-BCD.md,COPYING.GPL-3.0,COPYING.LIB} "$app/DXMT-Licenses/"
     cp "$dxmt/Madeira/toolchains/llvm-project/llvm/LICENSE.TXT" "$app/DXMT-Licenses/LLVM-LICENSE.txt"
@@ -142,7 +142,7 @@ process_symbols=(--symbol _pocket_process_entry --symbol _pocket_process_identit
 "$python" -m scripts.signed_aot verify object "$stage/process-entry.o" "${process_symbols[@]}"
 "$python" -m scripts.large_aot apple-link "$stage/large/metrics.json" \
     "${compiler[@]}" -fobjc-arc -I PocketRuntime -I PocketGraphics -I fixtures \
-    PocketLauncher/main.m "${presentation_sources[@]}" PocketGraphics/metal_probe.m "${guest_objects[@]}" "$stage/probe.o" \
+    "${launcher_sources[@]}" "${guest_objects[@]}" "$stage/probe.o" \
     "$stage/signed-guest.o" "$stage/signed-probe.o" "$stage/indirect-probe.o" "$stage/gap-probe.o" \
     "$stage/process-entry.o" "$stage/process-probe.o" \
     "${link_flags[@]}" -o "$app/PocketLeague"

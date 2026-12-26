@@ -3,6 +3,7 @@
 #import <QuartzCore/CAMetalLayer.h>
 #import <math.h>
 #import <os/proc.h>
+#include <stdlib.h>
 #import <sys/sysctl.h>
 #include "dxmt_probe.h"
 #include "pocket_runtime.h"
