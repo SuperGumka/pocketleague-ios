@@ -5,6 +5,7 @@
 #include "signed_probe.h"
 #include "indirect_probe.h"
 #include "gap_probe.h"
+#include "process_probe.h"
 #import <TargetConditionals.h>
 #import <sys/sysctl.h>
 #import <mach/mach.h>
@@ -53,6 +54,40 @@ static NSString *PocketHardwareModel(void) {
         return [NSString stringWithUTF8String:model] ?: UIDevice.currentDevice.model;
     }
     return UIDevice.currentDevice.model;
+}
+
+static NSDictionary *PocketStartupCase(PocketProcessResult result) {
+    return @{@"exit_code": @(result.exit_code), @"regular_calls": @(result.read_calls),
+             @"delay_calls": @(result.finish_calls), @"finish_argument": @(result.finish_argument)};
+}
+
+static NSDictionary *PocketStartupReport(void) {
+    NSBundle *bundle = NSBundle.mainBundle;
+    NSString *identity = @(pocket_process_identity);
+    BOOL matches = [identity isEqual:[bundle objectForInfoDictionaryKey:@"PocketProcessIdentity"]];
+    PocketProcessResult first = {0}, repeat = {0}, failure = {0};
+    if (matches) {
+        first = pocket_process_run(0);
+        repeat = pocket_process_run(0);
+        failure = pocket_process_run(1);
+    }
+    BOOL passed = matches && first.exit_code == 42 && first.finish_argument == 7 &&
+        first.read_calls == 1 && first.finish_calls == 1 && repeat.exit_code == 42 &&
+        repeat.finish_argument == 7 && repeat.read_calls == 1 && repeat.finish_calls == 1 &&
+        failure.exit_code == -23 && failure.finish_argument == -23 &&
+        failure.read_calls == 1 && failure.finish_calls == 1;
+    return @{
+        @"schema_version": @1, @"status": passed ? @"passed" : @"failed",
+        @"platform": TARGET_OS_SIMULATOR ? @"simulator" : @"iphoneos",
+        @"hardware_model": PocketHardwareModel(), @"ios": UIDevice.currentDevice.systemVersion,
+        @"source_revision": [bundle objectForInfoDictionaryKey:@"PocketSignedAOTSource"] ?: @"",
+        @"sdk": [bundle objectForInfoDictionaryKey:@"PocketSignedAOTSDK"] ?: @"",
+        @"fixture_identity": identity, @"execution": @"linked-aot",
+        @"raw_pe_transfer": @"unsupported", @"jit_used": @NO,
+        @"dynamic_executable_mapping": @NO, @"fallback_used": @NO,
+        @"normal": PocketStartupCase(first), @"repeat": PocketStartupCase(repeat),
+        @"error": PocketStartupCase(failure)
+    };
 }
 
 static NSDictionary *PocketSignedReport(void) {
@@ -435,6 +470,9 @@ static void PocketAppendLoadSample(const PocketDXMTLoadSample *sample, void *con
         NSDictionary *gapReport = PocketGapReport();
         NSData *gapJSON = [NSJSONSerialization dataWithJSONObject:gapReport
             options:NSJSONWritingPrettyPrinted error:NULL];
+        NSDictionary *processReport = PocketStartupReport();
+        NSData *processJSON = [NSJSONSerialization dataWithJSONObject:processReport
+            options:NSJSONWritingPrettyPrinted error:NULL];
 #if POCKET_LARGE_AOT
         NSDictionary *largeReport = PocketLargeAOTReport();
         NSData *largeJSON = [NSJSONSerialization dataWithJSONObject:largeReport
@@ -463,6 +501,8 @@ static void PocketAppendLoadSample(const PocketDXMTLoadSample *sample, void *con
                 atomically:YES];
             [gapJSON writeToURL:[documents[0] URLByAppendingPathComponent:@"pocket-abi-gap-report.json"]
                 atomically:YES];
+            [processJSON writeToURL:[documents[0] URLByAppendingPathComponent:@"pocket-process-report.json"]
+                atomically:YES];
         }
         NSString *signedStatus = signedPassed ? @"Linked AOT ABI passed" :
             [NSString stringWithFormat:@"Linked AOT ABI failed (%@)", signedReport[@"status"]];
@@ -489,6 +529,9 @@ static void PocketAppendLoadSample(const PocketDXMTLoadSample *sample, void *con
             : [NSString stringWithFormat:@"Linked ABI gaps failed: %@", gapReport[@"errors"]];
         NSLog(@"%@", gapStatus);
         message = [NSString stringWithFormat:@"%@\n%@", gapStatus, message];
+        NSString *processStatus = [processReport[@"status"] isEqual:@"passed"]
+            ? @"Linked process startup passed" : @"Linked process startup failed";
+        message = [NSString stringWithFormat:@"%@\n%@", processStatus, message];
         NSDictionary *record = @{
             @"cpu": cpu,
             @"metal": metal,
@@ -516,6 +559,7 @@ static void PocketAppendLoadSample(const PocketDXMTLoadSample *sample, void *con
                 [signedJSON writeToFile:[path stringByAppendingString:@".signed.json"] atomically:YES];
                 [indirectJSON writeToFile:[path stringByAppendingString:@".indirect.json"] atomically:YES];
                 [gapJSON writeToFile:[path stringByAppendingString:@".gaps.json"] atomically:YES];
+                [processJSON writeToFile:[path stringByAppendingString:@".process.json"] atomically:YES];
 #if POCKET_LARGE_AOT
                 [largeJSON writeToFile:[path stringByAppendingString:@".large.json"] atomically:YES];
 #endif

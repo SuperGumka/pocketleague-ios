@@ -13,6 +13,8 @@ class PreparedImage:
     tls_initial_data: bytes
     unwind_records: tuple
     delay_imports: tuple
+    regular_imports: tuple
+    tls_index_rva: int | None
 
     def new_tls_block(self):
         return bytearray(self.tls_initial_data)
@@ -92,6 +94,7 @@ def prepare(image, base, symbols=None):
         return value.decode("ascii")
 
     delayed = []
+    regular = []
     import_slots = set()
     for directory_name, layout in (("import", "<5I"), ("delay_import", "<8I")):
         raw = directory(directory_name)
@@ -135,6 +138,7 @@ def prepare(image, base, symbols=None):
                     delayed.append((slot, key))
                 else:
                     struct.pack_into("<Q", mapped, slot, resolve_symbol(symbols, key))
+                    regular.append((slot, key))
             else:
                 raise PEError("unterminated import lookup table")
         else:
@@ -142,6 +146,7 @@ def prepare(image, base, symbols=None):
 
     tls = directory("tls")
     template = b""
+    tls_index_rva = None
     if tls:
         if len(tls) != 40:
             raise PEError("invalid TLS descriptor size")
@@ -157,6 +162,7 @@ def prepare(image, base, symbols=None):
             if struct.unpack_from("<Q", mapped, callbacks - base)[0]:
                 raise PEError("unsupported TLS callbacks")
         template = bytes(mapped[start:end]) + bytes(zero_fill)
+        tls_index_rva = index
 
     unwind = directory("exception")
     if len(unwind) % 12:
@@ -175,7 +181,8 @@ def prepare(image, base, symbols=None):
             raise PEError("unsupported or invalid unwind codes")
         records.append((start, end, (codes[1] >> 4) * 8 + 8))
         last_end = end
-    return PreparedImage(bytes(mapped), base, template, tuple(records), tuple(delayed))
+    return PreparedImage(bytes(mapped), base, template, tuple(records), tuple(delayed),
+                         tuple(regular), tls_index_rva)
 
 
 def resolve_symbol(symbols, key):

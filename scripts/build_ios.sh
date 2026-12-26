@@ -126,14 +126,23 @@ for form in fp callback unwind; do
 done
 "${compiler[@]}" -DPOCKET_GAP_APPLE_WALK=1 -ffp-contract=off -funwind-tables \
     -fno-optimize-sibling-calls -c PocketRuntime/gap_probe.c -o "$stage/gap-probe.o"
+process_source=$("$python" -m scripts.check_process --prepare)
+process_identity=$(shasum -a 256 "${process_source%/*}/process.exe" | cut -d ' ' -f 1)
+plutil -insert PocketProcessIdentity -string "$process_identity" "$app/Info.plist"
+"${compiler[@]}" -I PocketRuntime -c "$process_source" -o "$stage/process-entry.o"
+"${compiler[@]}" -I PocketRuntime -c PocketRuntime/process_probe.c -o "$stage/process-probe.o"
+process_symbols=(--symbol _pocket_process_entry --symbol _pocket_process_identity)
+"$python" -m scripts.signed_aot verify object "$stage/process-entry.o" "${process_symbols[@]}"
 "$python" -m scripts.large_aot apple-link "$stage/large/metrics.json" \
     "${compiler[@]}" -fobjc-arc -I PocketRuntime -I PocketGraphics -I fixtures \
     PocketLauncher/main.m PocketGraphics/metal_probe.m "${guest_objects[@]}" "$stage/probe.o" \
     "$stage/signed-guest.o" "$stage/signed-probe.o" "$stage/indirect-probe.o" "$stage/gap-probe.o" \
+    "$stage/process-entry.o" "$stage/process-probe.o" \
     "${link_flags[@]}" -o "$app/PocketLeague"
 "$python" -m scripts.signed_aot verify executable "$app/PocketLeague"
 "$python" -m scripts.signed_aot verify executable "$app/PocketLeague" "${indirect_symbols[@]}"
 "$python" -m scripts.signed_aot verify executable "$app/PocketLeague" "${gap_symbols[@]}"
+"$python" -m scripts.signed_aot verify executable "$app/PocketLeague" "${process_symbols[@]}"
 xcrun vtool -show-build "$app/PocketLeague"
 
 if [[ "$mode" == ipa ]]; then

@@ -26,12 +26,13 @@ jobs:
           python -m pip install --only-binary=:all: -r requirements-build.txt
       - run: python -m scripts.build host
       - run: python -m unittest -v
+      - run: python -m pip install --only-binary=:all: unicorn==2.1.4
+      - run: python -m scripts.check_process
       - run: python -m scripts.benchmark
       - if: runner.os == 'Windows'
         run: python -m scripts.build_d3d11
       - if: runner.os == 'Linux'
         run: |
-          python -m pip install --only-binary=:all: unicorn==2.1.4
           python -m scripts.build arm64 --cpu apple-a15
           python -m scripts.check_arm64 out/synthetic-v1/O2/arm64-apple-a15.elf
           python -m scripts.check_arm64 --bridge out/synthetic-v1/O2/arm64-bridge-apple-a15.elf
