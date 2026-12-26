@@ -21,6 +21,7 @@ on:
       - 'scripts/check_aot_dxmt_report.py'
       - 'tests/test_dxmt_report.py'
       - 'tests/test_aot_dxmt_report.py'
+      - 'tests/test_synthetic.py'
 
 permissions:
   contents: read
