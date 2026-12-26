@@ -100,6 +100,21 @@ void ios_frame_note_display(int, int, int) {}
 void ios_frame_limiter(unsigned long long) {}
 void ios_frame_pass(unsigned, unsigned, unsigned, unsigned) {}
 void madeira_frame_mark(const void *) {}
+int madeira_sfx_wanted() { return 0; }
+int madeira_sfx_apply(void *, void *) { return 0; }
+void madeira_vframes_committed(void *) {}
+int madeira_vframes_next(void *, int, void **out) {
+    if (out) *out = nullptr;
+    return 0;
+}
+int madeira_vframes_present(void *, void *, double) { return 0; }
+void madeira_swap_overlay_stats(unsigned long long *file, unsigned long long *donor,
+                                unsigned long long *pool, unsigned long long *guarded) {
+    unsigned long long *counters[] = {file, donor, pool, guarded};
+    for (auto *value : counters) {
+        if (value) *value = 0;
+    }
+}
 }
 
 PocketDXMTResult PocketRunDXMT(void *metal_device, const void *vs_bytes, size_t vs_size,
