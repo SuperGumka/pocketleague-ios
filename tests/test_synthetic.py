@@ -8,7 +8,7 @@ import unittest
 
 from PocketRecompiler.lift import LiftError, lift
 from PocketRecompiler.pe import Image, PEError
-from scripts.build import GUEST, RUNTIME, WINDOWS, X64, host_library, oracle_library
+from scripts.build import GUEST, MAC, RUNTIME, WINDOWS, X64, host_library, oracle_library
 from tests.vectors import cases, expected
 
 
@@ -99,7 +99,8 @@ class SyntheticTests(unittest.TestCase):
                         ("return_value", ctypes.c_uint32), ("vertex_data", ctypes.c_size_t)]
 
         with tempfile.TemporaryDirectory() as directory:
-            library = Path(directory) / ("bridge.dll" if WINDOWS else "bridge.so")
+            extension = ".dll" if WINDOWS else ".dylib" if MAC else ".so"
+            library = Path(directory) / f"bridge{extension}"
             subprocess.run([
                 sys.executable, "-m", "ziglang", "cc", "-shared", "-I", str(RUNTIME),
                 "-x", "c", "-", str(Path(__file__).resolve().parents[1] / "fixtures" / "dxmt_bridge_mock.c"),
