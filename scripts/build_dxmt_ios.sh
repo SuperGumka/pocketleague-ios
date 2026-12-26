@@ -59,6 +59,7 @@ if guarded not in source:
 PY
 args=(-target arm64-apple-ios18.0 -isysroot "$sdk" -std=c++20 -O2 -fblocks
     -DDXMT_NATIVE=1 -DDXMT_MADEIRA=1 -DDXMT_IOS=1 -DDXMT_PAGE_SIZE=4096 -DNOMINMAX
+    '-DE_UNEXPECTED=((HRESULT)0x8000ffff)'
     -I"$headers" -I"$headers/native/windows" -I"$headers/native/directx"
     -I"$madeira/dxmt/libs" -I"$src/nativemetal" -I"$src/winemetal" -I"$src/airconv"
     -I"$src/util" -I"$src/dxmt" -I"$src/d3d11" -I"$src/dxgi" -I"$src/d3d10"
