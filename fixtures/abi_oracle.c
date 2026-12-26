@@ -8,12 +8,16 @@ ABI_WINDOWS double pocket_abi_callback(uint64_t a, double b, const uint64_t *p, 
 
 unsigned pocket_abi_selftest(void) {
     const uint64_t p = 13, q = 17;
-    const uint64_t expected = 315;
+    uint64_t bonus = 0;
+#ifdef POCKET_RIP_DISPATCH
+    bonus = 9;
+#endif
+    const uint64_t expected = 315 + bonus;
     if (pocket_abi_lifted(2, 1.75, &p, 3, 5, 8.0, &q) != expected) return 1;
-    if (pocket_abi_lifted(0, 1.75, &p, 3, 5, 8.0, &q) != (uint64_t)-73) return 2;
+    if (pocket_abi_lifted(0, 1.75, &p, 3, 5, 8.0, &q) != (uint64_t)-73 + bonus) return 2;
 #ifdef POCKET_NATIVE_REFERENCE
     if (pocket_abi_entry(2, 1.75, &p, 3, 5, 8.0, &q) != expected) return 3;
-    if (pocket_abi_entry(0, 1.75, &p, 3, 5, 8.0, &q) != (uint64_t)-73) return 4;
+    if (pocket_abi_entry(0, 1.75, &p, 3, 5, 8.0, &q) != (uint64_t)-73 + bonus) return 4;
 #endif
     return 0;
 }

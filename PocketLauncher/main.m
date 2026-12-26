@@ -3,6 +3,7 @@
 #import "metal_probe.h"
 #include "pocket_probe.h"
 #include "signed_probe.h"
+#include "indirect_probe.h"
 #import <TargetConditionals.h>
 #import <sys/sysctl.h>
 #import <mach/mach.h>
@@ -83,6 +84,58 @@ static NSDictionary *PocketSignedReport(void) {
         @"identity_verified": @(result.identity_verified != 0),
         @"jit_used": @NO, @"dynamic_executable_mapping": @NO, @"fallback_used": @NO,
         @"cases": cases
+    };
+}
+
+static NSDictionary *PocketIndirectReport(void) {
+    NSBundle *bundle = NSBundle.mainBundle;
+    NSArray<NSString *> *keys = @[@"rip", @"base"];
+    NSArray<NSString *> *names = @[@"rip-relative", @"base-displacement"];
+    const int64_t expectedResults[] = {324, -64};
+    NSMutableArray *cases = [NSMutableArray array];
+    NSMutableArray *errors = [NSMutableArray array];
+    NSString *ripIdentity = nil;
+    for (unsigned i = 0; i < POCKET_INDIRECT_COUNT; ++i) {
+        NSString *key = [@"PocketIndirectIdentity-" stringByAppendingString:keys[i]];
+        NSString *expected = [bundle objectForInfoDictionaryKey:key];
+        if (![expected isKindOfClass:NSString.class]) expected = nil;
+        if (i == POCKET_INDIRECT_RIP) ripIdentity = expected;
+        PocketIndirectResult result = pocket_run_indirect((PocketIndirectForm)i,
+            pocket_indirect_target((PocketIndirectForm)i), expected.UTF8String);
+        NSString *status = @(result.status);
+        if (![status isEqualToString:@"passed"]) {
+            [errors addObject:[NSString stringWithFormat:@"%@ %@", names[i], status]];
+        }
+        [cases addObject:@{
+            @"name": names[i], @"status": status, @"fixture_sha256": @(result.identity),
+            @"expected_sha256": expected ?: @"", @"expected_result": @(expectedResults[i]),
+            @"observed_result": @(result.entry_invoked ? (int64_t)result.observed.result : 0),
+            @"target_rva": @(result.target_rva), @"entry_invoked": @((BOOL)result.entry_invoked),
+            @"identity_verified": @((BOOL)result.identity_verified),
+            @"bridge_calls": @(result.observed.calls),
+            @"pointers_verified": @((BOOL)result.observed.pointers_verified),
+            @"pointer_values": @[@(result.observed.p_value), @(result.observed.q_value)],
+            @"bridge_status": @(result.observed.bridge_status)
+        }];
+    }
+    PocketIndirectResult invalid = pocket_run_indirect(POCKET_INDIRECT_RIP, UINT32_MAX, ripIdentity.UTF8String);
+    if (![@(invalid.status) isEqualToString:@"invalid-target"] || invalid.entry_invoked || invalid.observed.calls) {
+        [errors addObject:@"Invalid target did not stop before dispatch"];
+    }
+    return @{
+        @"schema_version": @1, @"status": errors.count ? @"failed" : @"passed",
+        @"platform": TARGET_OS_SIMULATOR ? @"simulator" : @"iphoneos",
+        @"architecture": @"arm64", @"hardware_model": PocketHardwareModel(),
+        @"ios": UIDevice.currentDevice.systemVersion,
+        @"app_build": [bundle objectForInfoDictionaryKey:@"CFBundleVersion"] ?: @"",
+        @"source_revision": [bundle objectForInfoDictionaryKey:@"PocketSignedAOTSource"] ?: @"",
+        @"sdk": [bundle objectForInfoDictionaryKey:@"PocketSignedAOTSDK"] ?: @"",
+        @"execution": @"linked-aot", @"jit_used": @NO, @"dynamic_executable_mapping": @NO, @"fallback_used": @NO,
+        @"cases": cases, @"invalid_target": @{
+            @"status": @(invalid.status), @"requested_rva": @(invalid.target_rva),
+            @"entry_invoked": @((BOOL)invalid.entry_invoked), @"bridge_calls": @(invalid.observed.calls)
+        },
+        @"errors": errors
     };
 }
 
@@ -316,6 +369,9 @@ static void PocketAppendLoadSample(const PocketDXMTLoadSample *sample, void *con
         NSData *signedJSON = [NSJSONSerialization dataWithJSONObject:signedReport
             options:NSJSONWritingPrettyPrinted error:NULL];
         BOOL signedPassed = [signedReport[@"status"] isEqual:@"passed"];
+        NSDictionary *indirectReport = PocketIndirectReport();
+        NSData *indirectJSON = [NSJSONSerialization dataWithJSONObject:indirectReport
+            options:NSJSONWritingPrettyPrinted error:NULL];
 #if POCKET_LARGE_AOT
         NSDictionary *largeReport = PocketLargeAOTReport();
         NSData *largeJSON = [NSJSONSerialization dataWithJSONObject:largeReport
@@ -340,11 +396,18 @@ static void PocketAppendLoadSample(const PocketDXMTLoadSample *sample, void *con
         if (documents.count) {
             [signedJSON writeToURL:[documents[0] URLByAppendingPathComponent:@"pocket-signed-aot-report.json"]
                 atomically:YES];
+            [indirectJSON writeToURL:[documents[0] URLByAppendingPathComponent:@"pocket-indirect-aot-report.json"]
+                atomically:YES];
         }
         NSString *signedStatus = signedPassed ? @"Linked AOT ABI passed" :
             [NSString stringWithFormat:@"Linked AOT ABI failed (%@)", signedReport[@"status"]];
         NSLog(@"%@", signedStatus);
         message = [NSString stringWithFormat:@"%@\n\n%@", signedStatus, message];
+        NSString *indirectStatus = [indirectReport[@"status"] isEqual:@"passed"]
+            ? @"Indirect linked AOT passed"
+            : [NSString stringWithFormat:@"Indirect linked AOT failed: %@", indirectReport[@"errors"]];
+        NSLog(@"%@", indirectStatus);
+        message = [NSString stringWithFormat:@"%@\n%@", indirectStatus, message];
 #if POCKET_LARGE_AOT
         if (documents.count) {
             [largeJSON writeToURL:[documents[0] URLByAppendingPathComponent:@"pocket-large-aot-report.json"]
@@ -381,6 +444,7 @@ static void PocketAppendLoadSample(const PocketDXMTLoadSample *sample, void *con
                     && !self.window.hidden && !self.statusLabel.hidden;
                 NSString *simulatorResult = visible ? cpu : @"Diagnostic label is not attached to a visible window";
                 [signedJSON writeToFile:[path stringByAppendingString:@".signed.json"] atomically:YES];
+                [indirectJSON writeToFile:[path stringByAppendingString:@".indirect.json"] atomically:YES];
 #if POCKET_LARGE_AOT
                 [largeJSON writeToFile:[path stringByAppendingString:@".large.json"] atomically:YES];
 #endif

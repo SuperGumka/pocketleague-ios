@@ -101,11 +101,23 @@ fi
 "${compiler[@]}" -I fixtures -c out/synthetic-v1/signed-ios/signed.c -o "$stage/signed-guest.o"
 "$python" -m scripts.signed_aot verify object "$stage/signed-guest.o"
 "${compiler[@]}" -I fixtures -c PocketRuntime/signed_probe.c -o "$stage/signed-probe.o"
+indirect_symbols=()
+for form in rip base; do
+    identity=$("$python" -m scripts.signed_aot prepare-indirect "$form")
+    plutil -insert "PocketIndirectIdentity-$form" -string "$identity" "$app/Info.plist"
+    "${compiler[@]}" -I fixtures -c "out/synthetic-v1/indirect-ios/$form/linked.c" -o "$stage/indirect-$form.o"
+    symbols=(--symbol "_pocket_indirect_${form}_entry" --symbol "_pocket_indirect_${form}_identity")
+    "$python" -m scripts.signed_aot verify object "$stage/indirect-$form.o" "${symbols[@]}"
+    indirect_symbols+=("${symbols[@]}")
+    guest_objects+=("$stage/indirect-$form.o")
+done
+"${compiler[@]}" -I fixtures -c PocketRuntime/indirect_probe.c -o "$stage/indirect-probe.o"
 "$python" -m scripts.large_aot apple-link "$stage/large/metrics.json" \
     "${compiler[@]}" -fobjc-arc -I PocketRuntime -I PocketGraphics -I fixtures \
     PocketLauncher/main.m PocketGraphics/metal_probe.m "${guest_objects[@]}" "$stage/probe.o" \
-    "$stage/signed-guest.o" "$stage/signed-probe.o" "${link_flags[@]}" -o "$app/PocketLeague"
+    "$stage/signed-guest.o" "$stage/signed-probe.o" "$stage/indirect-probe.o" "${link_flags[@]}" -o "$app/PocketLeague"
 "$python" -m scripts.signed_aot verify executable "$app/PocketLeague"
+"$python" -m scripts.signed_aot verify executable "$app/PocketLeague" "${indirect_symbols[@]}"
 xcrun vtool -show-build "$app/PocketLeague"
 
 if [[ "$mode" == ipa ]]; then

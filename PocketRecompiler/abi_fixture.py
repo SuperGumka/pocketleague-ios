@@ -13,12 +13,15 @@ INCOMING = {40, 48, 56}
 OUTGOING = {32, 40, 48}
 
 
-def lift_abi_fixture(image, callback_rva, *, entry_symbol="pocket_abi_lifted", scaled=False):
+def lift_abi_fixture(image, callback_rva, *, entry_symbol="pocket_abi_lifted", scaled=False,
+                     rip_fixture=None):
     base, code = image.synthetic_code()
     if not base <= callback_rva < base + len(code) or code[callback_rva - base] != 0xc3:
         raise LiftError("invalid ABI callback metadata: expected an in-image RET stub")
     if callback_rva == image.entry:
         raise LiftError("invalid ABI callback metadata: callback aliases entry")
+    if rip_fixture is not None and (rip_fixture.code != image or rip_fixture.callback_rva != callback_rva):
+        raise LiftError("RIP fixture proof does not match the code")
     decoder = Cs(CS_ARCH_X86, CS_MODE_64)
     decoder.detail = True
     functions, occupied = {}, {callback_rva}
@@ -96,13 +99,29 @@ def lift_abi_fixture(image, callback_rva, *, entry_symbol="pocket_abi_lifted", s
                 lines.append(f"{slot(off - depth)} = g->rax;")
             elif name == "lea" and regs == (X86_REG_RAX, None) and mem(ops[1], X86_REG_RIP):
                 target = pc + ins.size + ops[1].mem.disp
-                if not base <= target < base + len(code):
+                if rip_fixture is not None and target != rip_fixture.scalar_rva:
+                    fail("unapproved RIP-relative table base")
+                if rip_fixture is None and not base <= target < base + len(code):
                     fail("invalid ABI indirect target")
-            elif name == "call" and not called and (regs == (X86_REG_RAX,) and target is not None
-                    or scaled and target is None and len(ops) == 1 and ops[0].type == X86_OP_IMM):
-                direct = target is None
-                if direct:
+            elif name == "call" and not called and len(ops) == 1:
+                direct = False
+                if regs == (X86_REG_RAX,) and target is not None and rip_fixture is None:
+                    pass
+                elif target is None and scaled and ops[0].type == X86_OP_IMM:
+                    direct = True
                     target = ops[0].imm
+                elif (target is None and rip_fixture is not None and ops[0].size == 8
+                      and mem(ops[0], X86_REG_RIP)):
+                    if pc + ins.size + ops[0].mem.disp != rip_fixture.call_slot_rva:
+                        fail("unapproved RIP-relative call slot")
+                    target = callback_rva
+                elif (target is not None and rip_fixture is not None and ops[0].size == 8
+                      and mem(ops[0], X86_REG_RAX)):
+                    if target + ops[0].mem.disp != rip_fixture.call_slot_rva:
+                        fail("unapproved base-relative call slot")
+                    target = callback_rva
+                else:
+                    fail("unsupported ABI call operand")
                 if depth % 16 != 8 or frame < 32 or slots != OUTGOING:
                     fail("invalid ABI call alignment, shadow space or argument slots")
                 callee_sp = f"sp - {depth // 8 + 1}"
@@ -123,6 +142,11 @@ def lift_abi_fixture(image, callback_rva, *, entry_symbol="pocket_abi_lifted", s
             elif (scaled and name == "add" and regs == (X86_REG_RAX, None)
                   and converted and immediate is not None and 1 <= immediate <= 64):
                 lines.append(f"g->rax += {immediate};")
+            elif (rip_fixture is not None and name == "add" and regs == (X86_REG_RAX, None)
+                  and converted and ops[1].size == 8 and mem(ops[1], X86_REG_RIP)):
+                if pc + ins.size + ops[1].mem.disp != rip_fixture.scalar_rva:
+                    fail("unapproved RIP-relative scalar slot")
+                lines.append(f"g->rax += UINT64_C({rip_fixture.scalar});")
             elif name == "ret" and not ops:
                 if depth or frame or saved or not called or (entry == image.entry and not converted):
                     fail("invalid ABI return state")

@@ -11,7 +11,7 @@ pocket_abi_entry:
     mov [rsp + 40], rax
     mov rax, [rsp + 128]
     mov [rsp + 48], rax
-#ifdef POCKET_SCALE_TWEAK
+#if defined(POCKET_SCALE_TWEAK) || defined(POCKET_RIP_DISPATCH)
     call abi_nested
 #else
     lea rax, [rip + abi_nested]
@@ -19,6 +19,9 @@ pocket_abi_entry:
 #endif
     cvttsd2si rax, xmm0
     add rax, rbx
+#ifdef POCKET_RIP_DISPATCH
+    add rax, qword ptr [rip + pocket_rip_scalar]
+#endif
 #ifdef POCKET_SCALE_TWEAK
     add rax, POCKET_SCALE_TWEAK
 #endif
@@ -34,12 +37,21 @@ abi_nested:
     mov [rsp + 40], rax
     mov rax, [rsp + 112]
     mov [rsp + 48], rax
+#ifdef POCKET_RIP_DISPATCH
+#ifdef POCKET_BASE_DISPATCH
+    lea rax, [rip + pocket_rip_scalar]
+    call qword ptr [rax + 8]
+#else
+    call qword ptr [rip + pocket_rip_slot]
+#endif
+#else
     lea rax, [rip + abi_service]
     call rax
+#endif
     add rsp, 56
     ret
 
-#ifdef POCKET_SCALE_TWEAK
+#if defined(POCKET_SCALE_TWEAK) || defined(POCKET_RIP_DISPATCH)
 .globl abi_service
 #endif
 abi_service:
