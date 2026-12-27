@@ -1,6 +1,6 @@
 # Performance
 
-The original Windows reference reports a sum of 94. The offline x86recomp run recovered 1,062 entries covering 67,315 instructions. These counts describe the generated table. Full-process startup and total time, peak physical footprint, cleanup across repeat runs and thermal state need measurements from the signed iPhone app. Compare O2, O3 and ThinLTO on the A15 after validating the result and lifecycle trace. [A15 measurement plan](docs/A15_OPTIMIZATION.md)
+The original Windows reference reports a sum of 94. The full-process x86recomp run generated 1,062 entries covering 67,473 instructions after recovering both MinGW TLS switch tables. Ubuntu and Apple ARM64 matched the Windows result and loader events. Full-process startup and total time, peak physical footprint, cleanup across repeat runs and thermal state need measurements from the signed iPhone app. Compare O2, O3 and ThinLTO on the A15 after validating the result and lifecycle trace. [A15 measurement plan](docs/A15_OPTIMIZATION.md)
 
 The [DXGI presentation diagnostic](docs/DXGI_PRESENTATION.md) records accepted DXGI submissions and Metal display intervals separately for a short, paced color-clear fixture. On iPhone 13, the 10-second run recorded 97 successful `Present` calls and 96 positive Metal display timestamps; the 95 measured intervals had a 100.06 ms median and 103.05 ms mean. Thermal state remained 0 at both endpoints. Its results cannot estimate game frame pacing or gameplay throughput.
 

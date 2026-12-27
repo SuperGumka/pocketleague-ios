@@ -18,7 +18,7 @@ stage=$(mktemp -d "$out/.stage.XXXXXX")
 trap 'rm -rf -- "$stage"' EXIT
 app="$stage/Payload/PocketLeague.app"
 mkdir -p "$app"
-cp "$out/build/pocket_process_ios" "$app/PocketLeague"
+cp "$out/build/pocket_process_ios.app/pocket_process_ios" "$app/PocketLeague"
 cp "$reference/"{fixture.exe,fixture.dll,evaluation.json} "$app/"
 cp "$source_dir/LICENSE" "$app/X86RECOMP-LICENSE.txt"
 cp "$out/build/_deps/softfloat-src/COPYING.txt" "$app/SOFTFLOAT-LICENSE.txt"

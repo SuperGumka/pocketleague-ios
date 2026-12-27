@@ -14,7 +14,7 @@ The first linked Linux execution stopped at a missing target inside the MinGW TL
 
 The equivalent ARM64 macOS executable also matched all 24 Windows loader events and passed the normal and controlled failure modes. The same runner compiled the overlay sources against the iPhoneOS SDK. These checks cover full execution on an Apple host and iPhoneOS compilation. [Apple ARM64 validation](https://github.com/SuperGumka/pocketleague-ios/actions/runs/52164725037/job/161306169940)
 
-The fixture does not import the optional CORE-MATH functions. The host-only link provides rejection functions for those CRT paths, and execution fails if one is reached. On iPhone, the existing upstream 64 GiB guest virtual address reservation, host stack ownership and temporary-file handling also need validation against the app sandbox and 16 KiB host pages. The guest reservation and stack limits are virtual address sizes. The iPhone diagnostic must measure physical footprint separately.
+The fixture does not import the optional CORE-MATH functions. The fixture profile links rejection functions for those CRT paths, and execution fails if one is reached. On iPhone, the existing upstream 64 GiB guest virtual address reservation, host stack ownership and temporary-file handling also need validation against the app sandbox and 16 KiB host pages. The guest reservation and stack limits are virtual address sizes. The iPhone diagnostic measures physical footprint separately.
 
 ## Physical iPhone diagnostic
 
@@ -40,6 +40,8 @@ Use x86recomp for offline lifting first. The Linux evaluation already demonstrat
 4. Once the process gate passes, implement the separate graphical EXE. Its window, D3D11 resources, DXBC, swap chain, worker threads, assets and shutdown need to run through the same guest runtime. Existing standalone graphics and peripheral diagnostics provide reference results.
 
 The first device diagnostic should identify app and fixture revisions, entry RVA, module lifecycle, TLS events, unresolved calls, thread results, and termination. The graphical diagnostic then adds 1-, 5-, and 20-minute reports with displayed frame callbacks, frame-time percentiles, CPU/GPU timings where available, memory, thermal changes, peripheral activity and shutdown.
+
+The original graphical fixture in [fixture_graphics.cpp](../experiments/pe_runtime/fixture_graphics.cpp) uses native Windows WARP as its reference. It creates a hidden window with a DXGI swap chain, clears red, green and blue, and checks a center pixel before each Present call. The Windows test verified all three readbacks and logged three occluded Present calls. To run it through the same x86recomp process, the next boundary is the Win32 window handle and guest COM vtables for the D3D11 device, immediate context, surface and swap chain. Those methods can reuse the existing DXMT device and attached Metal layer. The fixture still needs to exercise DXBC rendering and the guest audio and controller adapters in that process.
 
 ## Rocket League
 
