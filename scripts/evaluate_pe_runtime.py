@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import json
 from pathlib import Path
+import re
 import struct
 import subprocess
 import sys
@@ -50,25 +51,55 @@ def build_fixtures(out):
 def describe(path):
     raw = path.read_bytes()
     image = Image(raw)
-    rva, size = image.directories.get("tls", (0, 0))
-    callbacks = int.from_bytes(image.at_rva(rva, 32)[24:], "little") if size >= 40 else 0
-    callback_present = bool(callbacks and int.from_bytes(
-        image.at_rva(callbacks - image.image_base, 8), "little"
-    ))
+    callbacks = tls_callback_rvas(image)
     return {
         "sha256": hashlib.sha256(raw).hexdigest(),
         "entry_rva": image.entry,
         "dll": bool(image.flags & 0x2000),
         "imports": image.module_names(),
         "delay_imports": image.module_names("delay_import"),
-        "tls_callbacks": callback_present,
+        "tls_callbacks": bool(callbacks),
+        "tls_callback_rvas": callbacks,
     }
+
+
+def executable_target(image, target):
+    return any(s.flags & 0x20000000 and s.rva <= target < s.rva + s.mapped_size
+               for s in image.sections)
+
+
+def tls_callback_rvas(image):
+    """Read the ordered PE32+ callback table as data and validate each target."""
+    rva, size = image.directories.get("tls", (0, 0))
+    if (rva, size) == (0, 0):
+        return []
+    if not rva or size < 40:
+        raise ValueError("invalid PE32+ TLS directory")
+    _, _, _, table, _, _ = struct.unpack("<4Q2I", image.at_rva(rva, 40))
+    if not table:
+        return []
+    if table < image.image_base or table % 8:
+        raise ValueError("invalid TLS callback table address")
+    offset, available = image.backing(table - image.image_base)
+    callbacks = []
+    for i in range(min(65, available // 8)):
+        target, = image.unpack("<Q", offset + 8 * i)
+        if not target:
+            return callbacks
+        callback = target - image.image_base
+        if not executable_target(image, callback):
+            raise ValueError("TLS callback is outside file-backed executable sections")
+        callbacks.append(callback)
+    raise ValueError("unterminated or oversized TLS callback table")
 
 
 def write_symbols(directory, image):
     directory.mkdir()
-    for name in ("functions", "jumptables"):
-        (directory / f"{name}.tsv").write_text("entry\n", encoding="ascii")
+    (directory / "jumptables.tsv").write_text("entry\n", encoding="ascii")
+    callbacks = dict.fromkeys(tls_callback_rvas(image))
+    rows = ["entry"]
+    rows.extend(f"{image.image_base + callback:x}" for callback in callbacks)
+    (directory / "functions.tsv").write_text("\n".join(rows) + "\n", encoding="ascii")
     rows = ["va\ttype\tordinal\tname"]
     rva, size = image.directories.get("export", (0, 0))
     if size >= 40:
@@ -84,8 +115,7 @@ def write_symbols(directory, image):
             target, = struct.unpack("<I", image.at_rva(targets + 4 * slot, 4))
             if rva <= target < rva + size:
                 raise ValueError("forwarded fixture exports are unsupported")
-            if not any(s.flags & 0x20000000 and s.rva <= target < s.rva + s.mapped_size
-                       for s in image.sections):
+            if not executable_target(image, target):
                 continue
             name_rva, = struct.unpack("<I", image.at_rva(strings + 4 * i, 4))
             off, left = image.backing(name_rva)
@@ -134,6 +164,27 @@ def lift_findings(path):
         raise ValueError("unknown x86recomp lift report format")
     warnings = warnings.split("modules:\n", 1)[0].strip().splitlines()
     return {"summary": info.splitlines(), "unsupported": unsupported.splitlines(), "warnings": warnings}
+
+
+def verify_tls_dispatch(table, images):
+    """Verify each callback RVA has a compiled destination at its preferred VA."""
+    entries = re.findall(r"^\s*\{0x([0-9A-Fa-f]+)u, &gen::f_([0-9A-Fa-f]+)\},\s*$",
+                         table.read_text(encoding="utf-8"), flags=re.MULTILINE)
+    targets = {}
+    for address, symbol in entries:
+        va = int(address, 16)
+        if va != int(symbol, 16) or va in targets:
+            raise ValueError("invalid or duplicate address in the emitted dispatch table")
+        targets[va] = symbol
+    verified = {}
+    for path in images:
+        image = Image(path.read_bytes())
+        callbacks = tls_callback_rvas(image)
+        for rva in callbacks:
+            if image.image_base + rva not in targets:
+                raise ValueError(f"{path.name}: TLS callback RVA 0x{rva:x} was not emitted")
+        verified[path.name] = callbacks
+    return verified
 
 
 def check_leaf(generated, source, output):
@@ -198,6 +249,7 @@ def main():
         result["leaf"] = {**findings, **check_leaf(generated, args.source.resolve(), run)}
         emit(args.backend, exe, run / "full", args.lifter, args.source, (dll,))
         result["full_lift"] = lift_findings(run / "full" / "lift_report.txt")
+        result["tls_dispatch_targets"] = verify_tls_dispatch(run / "full" / "table.cpp", (exe, dll))
         result["full_execution"] = "blocked: pinned RunProcess rejects images with TLS callbacks"
     (out / "evaluation.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(result, indent=2))
