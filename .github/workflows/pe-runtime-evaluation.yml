@@ -78,6 +78,18 @@ jobs:
           python -m scripts.evaluate_pe_runtime --backend x86recomp \
             --source out/x86recomp-source --lifter out/x86recomp-build/lifter/recomp_lift \
             --reference out/windows-reference
+      - name: Compile the process overlay for iPhoneOS
+        if: runner.os == 'macOS'
+        run: |
+          python -m experiments.pe_runtime.apply_process_overlay out/x86recomp-source
+          sdk=$(xcrun --sdk iphoneos --show-sdk-path)
+          source="$PWD/out/x86recomp-source/src"
+          mkdir -p out/runtime-eval/overlay-objects
+          for file in process.cpp dispatch.cpp hle/kernel32.cpp hle/kernel32_sync.cpp hle/ucrt.cpp hle/ucrt_stdio.cpp; do
+            xcrun --sdk iphoneos clang++ -target arm64-apple-ios17.0 -mcpu=apple-a15 \
+              -isysroot "$sdk" -std=c++20 -I "$source" -O2 -c "$source/runtime/$file" \
+              -o "out/runtime-eval/overlay-objects/${file##*/}.o"
+          done
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         if: always()
         with:
@@ -118,7 +130,14 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends glslang-dev glslang-tools llvm-18-dev ninja-build
           python -m pip install --only-binary=:all: -r requirements-build.txt
+      - name: Restore SDL host build
+        id: process-sdl
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684
+        with:
+          path: out/sdl-install
+          key: pocket-process-sdl-3.4.22-ubuntu-24.04-v1
       - name: Build SDL for the upstream host runtime
+        if: steps.process-sdl.outputs.cache-hit != 'true'
         run: |
           cmake -G Ninja -S out/sdl-source -B out/sdl-build \
             -DCMAKE_BUILD_TYPE=Release -DSDL_UNIX_CONSOLE_BUILD=ON \

@@ -6,6 +6,8 @@ endif()
 if(NOT EXISTS "${POCKET_GENERATED}/table.cpp")
   message(FATAL_ERROR "Set POCKET_GENERATED to the fixture's generated source directory")
 endif()
+add_library(coremath STATIC ../unavailable_math.cpp)
+set_target_properties(coremath PROPERTIES POSITION_INDEPENDENT_CODE ON)
 add_subdirectory("${X86RECOMP_SOURCE}" upstream EXCLUDE_FROM_ALL)
 file(GLOB process_outputs CONFIGURE_DEPENDS "${POCKET_GENERATED}/*.cpp")
 add_executable(pocket_process_host

@@ -43,6 +43,12 @@ struct StaticProcessExit { uint32_t code; };""")
 
 void Dispatch(Ctx& c, uint64_t target, uint64_t va) {""")
     replace("process.cpp", "#include <map>", "#include <map>\n#include <set>\n#include <stdexcept>")
+    replace("process.cpp", "    const uint64_t saved = c.rsp;", """    struct RestoreStack {
+      Ctx& ctx;
+      uint64_t saved;
+      ~RestoreStack() { ctx.rsp = saved; }
+    } restore{c, c.rsp};""")
+    replace("process.cpp", "    c.rsp = saved;\n    return c.rax;", "    return c.rax;")
     replace("process.cpp", "  auto block = [&](const PeImage& img, int index) {", """  if (p.game.static_startup) t->startup_tls.push_back(tls_array);
   auto block = [&](const PeImage& img, int index) {""")
     replace("process.cpp", "    gaddr b = HeapAllocProcess(raw + tls.zero_fill + 16, true);", """    if (p.game.static_startup && (index < 0 || uint32_t(index) >= kTlsArraySlots ||
@@ -243,8 +249,42 @@ Thread* CreateGuestThread(uint64_t stack_size) {""")
 HLE64("kernel32.dll", ExitThread, 1) {""")
     replace("hle/kernel32.cpp", 'HLE64("kernel32.dll", ExitProcess, 1) {\n  uint32_t code = uint32_t(Arg(c, 0));',
             'HLE64("kernel32.dll", ExitProcess, 1) {\n  uint32_t code = uint32_t(Arg(c, 0));\n  if (Game().static_startup) throw StaticProcessExit{code};')
+    replace("hle/kernel32.cpp", '''HLE("kernel32.dll", VirtualProtect, 4) {
+  uint32_t addr = Arg(c, 0), size = Arg(c, 1), prot = Arg(c, 2),
+           old = Arg(c, 3);
+  if (old) Wr32(old, ProtToWin(g_proc->mem.QueryProt(addr)));
+  return g_proc->mem.Protect(addr, size, ProtFromWin(prot)) ? 1 : 0;
+}''', '''HLE64("kernel32.dll", VirtualProtect, 4) {
+  const gaddr addr = Arg(c, 0), old = Arg(c, 3);
+  const uint64_t size = Arg(c, 1);
+  const uint32_t prot = uint32_t(Arg(c, 2));
+  const uint32_t previous = ProtToWin(g_proc->mem.QueryProt(addr));
+  if (!old || !size || !g_proc->mem.Protect(addr, size, ProtFromWin(prot))) {
+    SetLastError(kErrorInvalidParameter);
+    return 0;
+  }
+  // Guest protection bookkeeping only. Guest memory remains non-executable on the host.
+  Wr32(old, previous);
+  return 1;
+}''')
+    replace("hle/kernel32.cpp", 'HLE("kernel32.dll", Sleep, 1)', 'HLE64("kernel32.dll", Sleep, 1)')
+    replace("hle/kernel32.cpp", "std::chrono::milliseconds(Arg(c, 0))",
+            "std::chrono::milliseconds(uint32_t(Arg(c, 0)))")
     replace("hle/ucrt.cpp", "[[noreturn]] void ExitNow(uint32_t code) {",
             "[[noreturn]] void ExitNow(uint32_t code) {\n  if (Game().static_startup) throw StaticProcessExit{code};")
+    replace("hle/ucrt.cpp", 'HLE64("ucrtbase.dll", __p__commode, kCdecl) { return G().commode; }',
+            '''HLE64("ucrtbase.dll", __p__commode, kCdecl) { return G().commode; }
+HLE64("ucrtbase.dll", __p__fmode, kCdecl) { return G().fmode; }
+HLE64("ucrtbase.dll", __p__environ, kCdecl) { return G().environ; }
+HLE64("ucrtbase.dll", strlen, kCdecl) { return GStr(Arg(c, 0)).size(); }
+HLE64("ucrtbase.dll", abort, kCdecl) { FatalF("guest CRT called abort"); }
+HLE64("ucrtbase.dll", _set_invalid_parameter_handler, kCdecl) {
+  static std::atomic<gaddr> previous{0};
+  const gaddr handler = Arg(c, 0);
+  if (handler && !HasLinkedTarget(handler))
+    FatalF("invalid parameter handler %llx is not linked", (unsigned long long)handler);
+  return previous.exchange(handler);
+}''')
     replace("hle/ucrt_stdio.cpp", 'HLE64("ucrtbase.dll", fopen, kCdecl)',
             '''HLE64("ucrtbase.dll", tmpfile, kCdecl) {
   FILE* file = std::tmpfile();
@@ -258,6 +298,12 @@ HLE64("ucrtbase.dll", puts, kCdecl) {
 }
 
 HLE64("ucrtbase.dll", fopen, kCdecl)''')
+    cmake = source / "CMakeLists.txt"
+    text = cmake.read_text(encoding="utf-8")
+    coremath = "include(cmake/coremath.cmake)  # defines target `coremath`"
+    if text.count(coremath) != 1:
+        raise ValueError("the upstream CORE-MATH build hook differs from the reviewed source")
+    changes[cmake] = text.replace(coremath, "if(NOT TARGET coremath)\n  " + coremath + "\nendif()")
     for path, content in changes.items():
         path.write_text(content, encoding="utf-8", newline="\n")
 
