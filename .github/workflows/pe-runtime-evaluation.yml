@@ -7,6 +7,7 @@ on:
       - '.github/workflows/pe-runtime-evaluation.yml'
       - 'experiments/pe_runtime/**'
       - 'scripts/evaluate_pe_runtime.py'
+      - 'scripts/check_x86_process.py'
 
 permissions:
   contents: read
@@ -84,4 +85,72 @@ jobs:
           path: |
             out/runtime-eval/evaluation.json
             out/runtime-eval/**/lift_report.txt
+          if-no-files-found: ignore
+  process-host:
+    needs: native
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: Awis13/x86recomp
+          ref: 1c90fe3a5dad37d0cca551fc9c8ab66a106ede1e
+          path: out/x86recomp-source
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: libsdl-org/SDL
+          ref: release-3.4.22
+          path: out/sdl-source
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12.10'
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: PocketLeague-Windows-oracle
+          path: out/windows-reference
+      - name: Install host dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends glslang-dev glslang-tools llvm-18-dev ninja-build
+          python -m pip install --only-binary=:all: -r requirements-build.txt
+      - name: Build SDL for the upstream host runtime
+        run: |
+          cmake -G Ninja -S out/sdl-source -B out/sdl-build \
+            -DCMAKE_BUILD_TYPE=Release -DSDL_UNIX_CONSOLE_BUILD=ON \
+            -DSDL_TESTS=OFF -DSDL_EXAMPLES=OFF -DSDL_STATIC=OFF \
+            -DCMAKE_INSTALL_PREFIX="$PWD/out/sdl-install"
+          cmake --build out/sdl-build --parallel 4
+          cmake --install out/sdl-build
+      - name: Generate the exact Windows fixture with the offline lifter
+        run: |
+          cmake -G Ninja -S experiments/pe_runtime/upstream -B out/x86recomp-build \
+            -DX86RECOMP_SOURCE="$PWD/out/x86recomp-source" -DCMAKE_BUILD_TYPE=Release
+          cmake --build out/x86recomp-build --parallel 4 --target recomp_lift
+          python -m scripts.evaluate_pe_runtime --backend x86recomp \
+            --source out/x86recomp-source --lifter out/x86recomp-build/lifter/recomp_lift \
+            --reference out/windows-reference
+      - name: Build the linked host process
+        run: |
+          python -m experiments.pe_runtime.apply_process_overlay out/x86recomp-source
+          generated="$(find "$PWD/out/runtime-eval" -path '*/full/table.cpp' -print -quit)"
+          test -n "$generated"
+          cmake -G Ninja -S experiments/pe_runtime/process_host -B out/process-host \
+            -DX86RECOMP_SOURCE="$PWD/out/x86recomp-source" -DPOCKET_GENERATED="${generated%/*}" \
+            -DCMAKE_PREFIX_PATH="$PWD/out/sdl-install" -DRECOMP_LLVM_ROOT=/usr/lib/llvm-18 \
+            -DCMAKE_BUILD_TYPE=Release
+          cmake --build out/process-host --parallel 4 --target pocket_process_host
+      - name: Execute the original EXE and DLL through the linked table
+        run: |
+          python -m scripts.check_x86_process --runner out/process-host/pocket_process_host \
+            --reference out/windows-reference --out out/process-trace
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        if: always()
+        with:
+          name: PocketLeague-full-process-host-trace
+          path: out/process-trace/
           if-no-files-found: ignore
