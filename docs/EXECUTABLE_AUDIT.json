@@ -1,0 +1,547 @@
+{
+  "schema_version": 1,
+  "source_revision": "d2f43f7458794c269fab0fb319bc78f104f19e73",
+  "scope": "Local Epic Games PC executable and working tree synthetic fixture",
+  "launch_attempted": false,
+  "experimental_x86recomp_process": {
+    "upstream_revision": "1c90fe3a5dad37d0cca551fc9c8ab66a106ede1e",
+    "scope": "Original compiler-produced Windows x64 EXE and DLL",
+    "implemented": [
+      "Static module dependency ordering and DLL entry dispatch",
+      "Validated PE32+ TLS callback dispatch and per-thread storage",
+      "x64 guest thread launch and result services",
+      "Selected fixture-specific Win32 and CRT handlers"
+    ],
+    "native_windows": "Reference result sum 94. Callback event trace pending.",
+    "host_offline_lift": "1,062 recovered entries and five linked TLS destinations",
+    "host_full_process": "Linked on Linux. First run entered a DLL TLS callback and stopped at an unlifted MinGW jump-table destination.",
+    "arm64": "Standalone compiled leaf linked into an iPhoneOS Mach-O",
+    "physical_iphone_full_process": "Pending",
+    "title_startup_requirements": "Reachability, unsupported services and module coverage remain unknown."
+  },
+  "tools": {
+    "pe": "PocketRecompiler inspect",
+    "dumpbin": "14.44.35228.0",
+    "capstone_package": "5.0.9",
+    "zig": "0.15.2",
+    "unicorn": "2.1.4"
+  },
+  "identity": {
+    "available": true,
+    "local_file_matches_audit": true,
+    "digest_and_full_imports": "Retained in the local private audit"
+  },
+  "pe": {
+    "format": "PE32+",
+    "machine": "x86-64",
+    "section_categories": ["code", "data", "unwind", "resources", "relocations"],
+    "observed_relocation_types": ["DIR64", "ABSOLUTE padding"],
+    "unwind_records": "Present",
+    "tls_template": "Present",
+    "tls_callbacks_in_main_image": "No entry in the inspected table",
+    "import_kinds": ["regular", "delay", "named", "ordinal"]
+  },
+  "instruction_sample": {
+    "call_forms": ["direct", "register indirect", "RIP-relative memory indirect", "base-register memory indirect", "indexed memory indirect"],
+    "addressing_forms": ["RSP-relative", "RIP-relative", "GS-relative", "indexed"],
+    "capstone_extension_tags": ["sse1", "sse2", "sse41"],
+    "coverage": "Bounded linear samples anchored by runtime-function records. Not a complete ISA or reachability inventory."
+  },
+  "compatibility": [
+    {
+      "feature": "PE header inspection",
+      "status": "supported",
+      "evidence": "PocketRecompiler inspect parsed the installed main image."
+    },
+    {
+      "feature": "PE loading, relocation and import resolution",
+      "status": "partial",
+      "evidence": "Inert mapping, DIR64 and explicit named imports are synthetic-tested. No Windows process loader or executable mapping.",
+      "next": "Combine relocations with a named import in one tiny image."
+    },
+    {
+      "feature": "x86-64 lifting and ABI",
+      "status": "partial",
+      "evidence": "Native x86-64 and lifted host matched 1149 vectors. ARM64 emulation verified the same vectors. Separate ABI fixtures cover fixed and verified indirect forms.",
+      "next": "Test two allowlisted table targets and additional typed callback signatures."
+    },
+    {
+      "feature": "Windows unwind and TLS",
+      "status": "partial",
+      "evidence": "Synthetic TLS template copies and one known-frame unwind pass. No Windows TLS slot allocation, handlers or general exception dispatch.",
+      "next": "Test one saved nonvolatile register and compare one TLS slot across two threads."
+    },
+    {
+      "feature": "Threads, synchronization and virtual memory",
+      "status": "unsupported",
+      "evidence": "CreateThread, WaitForSingleObject, EnterCriticalSection, VirtualAlloc and VirtualProtect imports; no corresponding guest services.",
+      "next": "Measure native versus lifted wait, atomic and memory-protection behavior in bounded fixtures."
+    },
+    {
+      "feature": "Windows filesystem",
+      "status": "unsupported",
+      "evidence": "CreateFileW, ReadFile and WriteFile imports; only a host-side asset inventory exists.",
+      "next": "Define guest path and handle semantics with synthetic tests."
+    },
+    {
+      "feature": "D3D11 and DXGI",
+      "status": "partial",
+      "evidence": "The archive identifies D3D11 and DXGI delay dependencies. Separate synthetic offscreen readback and visible DXGI presentation passed on iPhone 13.",
+      "next": "Identify graphics calls and signatures reached by the startup path."
+    },
+    {
+      "feature": "Audio and input",
+      "status": "partial",
+      "evidence": "Native device results passed. The linked XInput state subset and audible PCM playback passed on iPhone 13. Separate PCM runs verified early stop and natural completion.",
+      "next": "Identify guest signatures reached during startup."
+    },
+    {
+      "feature": "Protected components and offline startup",
+      "status": "unknown",
+      "evidence": "EOS anti-cheat and launcher APIs occur in the import table. Their use during offline startup is unknown.",
+      "next": "Confirm the supported offline startup path for this build."
+    },
+    {
+      "feature": "Game IPA size, iPhone memory, dynamic code and plugins",
+      "status": "unknown",
+      "evidence": "Synthetic native code is linked into the IPA at build time. PC file size and module-loading imports do not establish device requirements.",
+      "next": "Measure an authorized representative slice and establish whether static recovery needs additional runtime support."
+    }
+  ],
+  "loader_and_abi_readiness": {
+    "source_base": "d2f43f7458794c269fab0fb319bc78f104f19e73",
+    "patch_state": "Local audit and readiness working tree",
+    "test_environment": {
+      "host": "Windows x86-64",
+      "emulator": "Unicorn 2.1.4, A15-targeted ARM64 ELF",
+      "python": "3.12.10",
+      "zig": "0.15.2",
+      "capstone_package": "5.0.6"
+    },
+    "features": [
+      {
+        "feature": "Synthetic image mapping and DIR64",
+        "status": "supported",
+        "evidence": "test_rebase_at_two_bases and malformed relocation tests",
+        "environment": "Windows host",
+        "limitation": "Inert buffer, 1 MiB cap; ABSOLUTE padding only beyond DIR64",
+        "device_verified": false
+      },
+      {
+        "feature": "Regular named imports",
+        "status": "partial",
+        "evidence": "test_regular_import_success_and_failure",
+        "environment": "Windows host",
+        "limitation": "Explicit map for name and ordinal targets. General module loading and forwarding remain unsupported.",
+        "device_verified": false
+      },
+      {
+        "feature": "Named delay imports",
+        "status": "partial",
+        "evidence": "test_delay_slot_changes_only_on_explicit_resolution",
+        "environment": "Windows host",
+        "limitation": "Explicit binding; no resolver thunks",
+        "device_verified": false
+      },
+      {
+        "feature": "TLS initialization",
+        "status": "partial",
+        "evidence": "test_tls_instances_and_invalid_template",
+        "environment": "Windows host",
+        "limitation": "Copies template plus zero fill; no TLS slots or callbacks",
+        "device_verified": false
+      },
+      {
+        "feature": "Unwind",
+        "status": "partial",
+        "evidence": "test_unwind_stack_allocation_record_and_corrupt_codes",
+        "environment": "Windows host",
+        "limitation": "Metadata validation for version 1 UWOP_ALLOC_SMALL only; actual unwinding and SEH unsupported",
+        "device_verified": false
+      },
+      {
+        "feature": "Guest indirect calls and general addressing",
+        "status": "unsupported",
+        "evidence": "test_unsupported_instruction_and_memory_range",
+        "environment": "Windows host",
+        "limitation": "Indirect calls, RIP/GS memory, stack reservation, nonvolatile register saves, scalar floating-point arithmetic and locked operations are rejected",
+        "device_verified": false
+      },
+      {
+        "feature": "Fixture integer and pointer bridge",
+        "status": "partial",
+        "evidence": "test_explicit_dxmt_bridge_mapping_and_host_abi and scripts.check_arm64 --bridge",
+        "environment": "Windows host and ARM64 emulation",
+        "limitation": "Fixed mapped call; general guest stack, shadow space, register preservation, floating-point ABI, callbacks and exception crossing unverified",
+        "device_verified": false
+      },
+      {
+        "feature": "Exact-build offline startup",
+        "status": "unknown",
+        "evidence": "Epic supports offline PC play through the launcher in general; no publisher confirmation tied to this audited build",
+        "environment": "Read-only document review",
+        "limitation": "Build-specific launcher and startup prerequisites are unknown",
+        "device_verified": false
+      }
+    ],
+    "official_sources": [
+      "https://www.epicgames.com/help/c-37599050/c-32343914/can-i-play-rocket-league-in-offline-mode-a14361900",
+      "https://www.epicgames.com/help/c-34254770/c-5719350646299/a19005803?lang=en-US",
+      "https://www.rocketleague.com/news/easy-anti-cheat-comes-to-rocket-league-on-pc-today"
+    ]
+  },
+  "abi_execution_semantics": {
+    "source_base": "d2f43f7458794c269fab0fb319bc78f104f19e73",
+    "environment": {
+      "native": "Windows x86-64",
+      "emulation": "A15-targeted ARM64 ELF on Unicorn 2.1.4",
+      "optimization": [
+        "O0",
+        "O2"
+      ],
+      "python": "3.12.10",
+      "zig": "0.15.2",
+      "capstone": "5.0.6"
+    },
+    "features": [
+      {
+        "feature": "Mixed integer, pointer and FP arguments",
+        "status": "supported",
+        "evidence": "abi_guest.S and abi_oracle.c at both optimization levels. Four positional register slots and three typed stack slots, FP result and converted integer return.",
+        "limitation": "Fixed prototyped signature only",
+        "environment": "Windows x86-64 and ARM64 emulation",
+        "device_verified": false
+      },
+      {
+        "feature": "Shadow space, alignment, nested stack growth and RBX",
+        "status": "partial",
+        "evidence": "Native callback alignment check and home-slot writes. AOT checks frame balance and RBX restoration.",
+        "limitation": "No general caller/callee register model or arbitrary frames",
+        "environment": "Windows x86-64 and ARM64 emulation",
+        "device_verified": false
+      },
+      {
+        "feature": "Indirect calls and callbacks",
+        "status": "partial",
+        "evidence": "Validated adjacent RIP-relative LEA and CALL RAX, one typed service thunk, invalid and cyclic targets rejected.",
+        "limitation": "No arbitrary guest targets or host-to-guest reentry",
+        "environment": "Windows x86-64 and ARM64 emulation",
+        "device_verified": false
+      },
+      {
+        "feature": "Function-body virtual unwind",
+        "status": "partial",
+        "evidence": "unwind_alloc_small_body and abi_unwind_windows.c recover the same caller RSP and return PC for the original 40-byte allocation example.",
+        "limitation": "No Windows exception dispatch, prolog/epilog handling or general unwinding",
+        "environment": "Windows x86-64 host and Windows unwind API",
+        "device_verified": false
+      },
+      {
+        "feature": "Synthetic process state and raw PE entry transfer",
+        "status": "partial",
+        "evidence": "process.initialize constructs a bounded initial thread snapshot. Raw entry requests return unsupported.",
+        "limitation": "No Windows process loader or executable PE mapping",
+        "environment": "Source inspection",
+        "device_verified": false
+      }
+    ],
+    "loader_stages": [
+      "PE parsing",
+      "Inert section copy",
+      "DIR64 fixups",
+      "Explicit named import binding",
+      "TLS template copies",
+      "Separate synthetic AOT state",
+      "PE executable mapping and entry transfer unsupported"
+    ],
+    "exact_build_offline_status": "unknown",
+    "launch_attempted": false
+  },
+  "linked_ios_aot": {
+    "build_revision": "5a8492e1cdc771aa04277436df7ba305e37cd9a2",
+    "workflow_run": 51984872692,
+    "architecture": "arm64",
+    "sdk": "iPhoneOS 27.3",
+    "deployment_target": "17.0",
+    "generated_entry_linked": true,
+    "device_package_validation": "Passed for sideloading",
+    "simulator_execution": "Passed the visible window and linked ABI report checks in the ad hoc signed ARM64 Simulator app",
+    "device_signing": "Provisioned signature applied by sideloading tool",
+    "physical_device_execution": "User-supplied iPhone14,5 / iOS 27.3 report passed. Build revision and embedded fixture identity matched the validated IPA.",
+    "fixture_scope": "Original ABI fixture. Fixed linked entry and callback. No JIT, executable PE mapping or external executable input."
+  },
+  "larger_linked_aot": {
+    "source_revision": "803c16f55046ea3dce5169b332d34226e62b1ff0",
+    "workflow_run": 51986442213,
+    "workers": [4, 12, 24],
+    "optimization": ["O0", "O2"],
+    "native_windows_x64": "Passed all six configurations",
+    "arm64_emulation": "Passed all six configurations; additionally passed 24 workers with O2 ThinLTO",
+    "relocations": "DIR64 table entries and ABSOLUTE padding; all other types or unexpected relocated ranges rejected",
+    "calls": "Direct nested and fixed indirect RIP-relative LEA / CALL RAX",
+    "iphone_package": "12 workers at O2, ARM64, iPhoneOS SDK 27.3, minimum iOS 17.0; passed sideload validation",
+    "simulator_execution": "12 workers, 24 calls, checksum 3858; passed on the ad hoc signed ARM64 Simulator app",
+    "ipa_measurement_artifact": 17927695070,
+    "baseline_ipa_bytes": 17731,
+    "standard_ipa_delta_bytes": 2609,
+    "physical_device_execution": "User-supplied iPhone14,5 / iOS 27.3 report passed. Build revision and embedded fixture identity matched the validated IPA.",
+    "physical_device_sample": {
+      "workers": 12,
+      "calls": 24,
+      "checksum": 3858,
+      "execution_ms": 0.001166685251519084,
+      "footprint_before_bytes": 5244504,
+      "footprint_after_bytes": 5244504,
+      "jit_used": false,
+      "dynamic_executable_mapping": false,
+      "fallback_used": false
+    }
+  },
+  "audited_requirements": {
+    "classification_scope": "Static observations describe the local PC executable; support rows refer only to synthetic evidence. Import presence does not establish startup use.",
+    "provenance": {
+      "static_analysis": "Rechecked identity against the existing private audit and classified operands in a bounded read-only sample",
+      "synthetic_host": "Windows x86-64, Python 3.12.10, Capstone 5.0.6 package, Zig 0.15.2, O0/O2",
+      "arm64_emulation": "A15-targeted ARM64 ELF, Unicorn 2.1.4, O0/O2",
+      "signed_ios": "Revalidated the existing iPhone14,5 / iOS 27.3 larger-fixture report against local IPA build 803c16f. No new device execution.",
+      "dxmt_device": "Earlier user-supplied physical iPhone combined report documented separately; file not present for this milestone's rerun.",
+      "rocket_league_launch": "Not attempted"
+    },
+    "requirements": [
+      {
+        "requirement": "PE section parsing and mapping",
+        "observed": "PE32+ code, data and active directories",
+        "component": "Image and loader.prepare",
+        "status": "partial",
+        "test": "test_bad_header, test_rebase_at_two_bases",
+        "environment": "Windows host",
+        "next": "Read synthetic data across sections with boundary rejection",
+        "offline_startup": "Image and module layout are prerequisites."
+      },
+      {
+        "requirement": "Relocation",
+        "observed": "DIR64 and ABSOLUTE padding only",
+        "component": "loader.prepare, large_fixture and rip_fixture",
+        "status": "tested",
+        "test": "Both observed types tested on synthetic inputs. test_exact_rebased_table, test_rejects_bad_target_and_wrong_relocation, process fixture, prior large linked iPhone report",
+        "environment": "Windows host, ARM64 emulation, prior signed iPhone synthetic",
+        "next": "Exercise fixups across two sections in one synthetic module dependency",
+        "offline_startup": "Relevant if a startup dependency requires rebasing."
+      },
+      {
+        "requirement": "Indirect calls",
+        "observed": "Register, RIP-memory, base-register memory and indexed forms",
+        "component": "abi_fixture and rip_fixture",
+        "status": "partial",
+        "test": "check_rip_dispatch returns 324 and -64 for both memory forms; test_rejects_unproven_call_and_scalar_slots",
+        "environment": "Native Windows x86-64 and ARM64 emulation at O0/O2; physical iPhone 13 on iOS 27.3",
+        "next": "Test an original two-target indexed table with an out-of-range rejection",
+        "offline_startup": "Could affect an early indirect transfer. Startup targets and reachability are unknown."
+      },
+      {
+        "requirement": "Addressing",
+        "observed": "Stack, RIP, GS and indexed operands",
+        "component": "abi_fixture, rip_fixture and indexed_fixture",
+        "status": "partial",
+        "test": "check_abi, check_rip_dispatch and check_indexed_load. The new bounded indexed form agreed with the original Windows assembly for all seven inputs.",
+        "environment": "Native Windows x86-64 and ARM64 emulation at O0/O2",
+        "next": "Verify a bounded thread-state load when a required GS/TEB use is established",
+        "offline_startup": "Could affect table reads and thread-local state. Actual use is unknown."
+      },
+      {
+        "requirement": "Regular imports and Windows services",
+        "observed": "CRT and Windows dependencies for files, memory, threads and symbol lookup",
+        "component": "loader.prepare",
+        "status": "partial",
+        "test": "test_regular_import_success_and_failure and the signed startup fixture's linked named service",
+        "environment": "Windows host and physical iPhone 13",
+        "next": "Test one dependency across two original synthetic modules with an unresolved import case",
+        "offline_startup": "A mandatory module or service could block startup. Required services are unknown."
+      },
+      {
+        "requirement": "Delay imports",
+        "observed": "Named and ordinal dependencies",
+        "component": "loader.bind_delay_imports",
+        "status": "partial",
+        "test": "Explicit delay binding preserves the original slot. Synthetic tests cover successful regular and delay ordinal lookups, missing mappings and malformed encodings. The signed startup fixture exercises a named delay service.",
+        "environment": "Windows host and physical iPhone 13",
+        "next": "Test reached dependency order and failure behavior with two synthetic modules",
+        "offline_startup": "Potential blocker if a dependency is reached by the startup path."
+      },
+      {
+        "requirement": "TLS",
+        "observed": "Template present and no callback entry in the inspected main-image table",
+        "component": "loader.PreparedImage and process.initialize",
+        "status": "partial",
+        "test": "TLS template, explicit slot zero and fresh blocks; linked startup fixture exercises a copied TLS context",
+        "environment": "Windows host and physical iPhone 13 linked synthetic fixture",
+        "next": "Compare one synthetic TLS slot across two native reference threads",
+        "offline_startup": "Could affect early per-thread initialization."
+      },
+      {
+        "requirement": "Unwind and exceptions",
+        "observed": "x64 unwind records and C++ exception imports",
+        "component": "loader.unwind_alloc_small_body",
+        "status": "partial",
+        "test": "test_unwind_stack_allocation_record_and_corrupt_codes and check_abi_gap live Windows RtlVirtualUnwind control",
+        "environment": "Native Windows x64, supported ARM64 emulation and a separate native live ARM64 unwind on the physical iPhone",
+        "next": "Verify one saved nonvolatile register. SEH and exception crossing remain unsupported",
+        "offline_startup": "Could affect early error handling. Exception imports alone do not establish that path."
+      },
+      {
+        "requirement": "Windows x64 ABI",
+        "observed": "Stack operands, indirect calls and unwind records",
+        "component": "abi_fixture, signed_probe",
+        "status": "partial",
+        "test": "check_abi and ABI-gap fixture for exact mixed floating-point return and signed-app callback reentry",
+        "environment": "Native Windows x86-64, ARM64 emulation and physical iPhone 13",
+        "next": "Add the next fixed signature once an actual boundary is established",
+        "offline_startup": "Each reached call boundary relies on its actual signature."
+      },
+      {
+        "requirement": "D3D11 and DXGI",
+        "observed": "Device and factory delay dependencies; COM operations not resolved by static imports",
+        "component": "DXMT offscreen bridge and separate linked DXGI presentation fixture",
+        "status": "partial",
+        "test": "Offscreen readback and visible presentation passed. The presentation run had 97 successful submissions, 96 positive display callbacks and three recorded colors.",
+        "environment": "Physical iPhone 13 running iOS 27.3",
+        "next": "Identify reached startup graphics calls and signatures",
+        "offline_startup": "Could block graphics initialization or the first visible frame."
+      },
+      {
+        "requirement": "Audio and controller",
+        "observed": "Audio and XInput ordinal dependencies plus DirectInput creation",
+        "component": "Single-slot XInput state subset and a diagnostic PCM interface through an original linked AOT fixture",
+        "status": "partial",
+        "test": "Guest input and reconnect passed on iPhone. The PCM report verified two submissions, start, natural completion and cleanup. An earlier run verified early stop. The user heard both pitches.",
+        "environment": "iPhone 13 on iOS 27.3. Linked fixture also passed on Windows x64 and A15-targeted ARM64 emulation at O0 and O2.",
+        "next": "Use reached guest signatures to guide adapter coverage.",
+        "offline_startup": "Potential blocker if initialization is mandatory. Startup usage and error behavior are unknown."
+      },
+      {
+        "requirement": "Process initialization and executable mapping",
+        "observed": "Metadata indicates loader work, dependency order unknown",
+        "component": "Inert process model and one build-time-lowered startup fixture",
+        "status": "partial",
+        "test": "Synthetic startup return and error checks. The version 2 dispatcher rejects inert and external requests before entry.",
+        "environment": "Linked startup and rejection cases passed on Windows x64, emulated ARM64, the signed ARM64 iOS Simulator app and physical iPhone 13 on iOS 27.3.",
+        "next": "Use the native Windows EXE and DLL oracle to verify static TLS callback dispatch and module/thread initialization order. Pinned x86recomp emits C++ for these original binaries but rejects their nonempty TLS callback lists at startup.",
+        "offline_startup": "General Windows module and process initialization is a blocker for the audited image."
+      },
+      {
+        "requirement": "EOS and exact-build offline startup",
+        "observed": "Protection and launcher imports are present; usage unknown",
+        "component": "No protection or launcher emulation",
+        "status": "unknown",
+        "test": "Official Epic offline route and private static audit",
+        "environment": "Source and publisher documentation",
+        "next": "Obtain exact-build publisher confirmation of the supported offline launcher and startup prerequisites",
+        "offline_startup": "Could block official startup; import presence cannot establish exact-build behavior."
+      }
+    ],
+    "new_fixture": "scripts.check_rip_dispatch",
+    "focused_tests_passed": 29,
+    "new_iphone_execution": false,
+    "launch_attempted": false
+  },
+  "readiness_assessment": {
+    "working_tree_base": "d2f43f7458794c269fab0fb319bc78f104f19e73",
+    "private_audit_reviewed": true,
+    "installed_image_identity_rechecked": false,
+    "physical_reports_revalidated": ["indirect calls", "ABI gaps", "linked synthetic process startup"],
+    "previous_device_evidence_only": ["larger AOT fixture", "DXMT offscreen and AOT-to-DXMT"],
+    "focused_windows_tests_passed": 23,
+    "indexed_load_fixture": {
+      "source": "fixtures/indexed_load.S",
+      "test_command": "python -m scripts.check_indexed_load",
+      "cases": 7,
+      "opt_levels": ["O0", "O2"],
+      "native_windows_x64": "Original assembly and lifted code passed",
+      "arm64_emulation": "A15-targeted ELF passed in Unicorn 2.1.4",
+      "physical_device": "Unmeasured",
+      "toolchain": {"python": "3.12.10", "zig": "0.15.2", "capstone": "5.0.6"}
+    },
+    "exact_build_offline_startup": "Unknown",
+    "general_pe_process_loading": "Unsupported",
+    "rocket_league_launch_attempted": false,
+    "free_play_attempted": false,
+    "sustained_gameplay_attempted": false
+  },
+  "linked_indirect_aot": {
+    "build_revision": "d3577d9b44a4ed5707a18179fb5dcc51c84654cb",
+    "workflow_run": 51990116614,
+    "architecture": "arm64",
+    "sdk": "iPhoneOS 27.3",
+    "deployment_target": "17.0",
+    "device_package_validation": "Passed for sideloading",
+    "fixtures": {
+      "rip_relative": {
+        "sha256": "e06341567a99488732d4d82cf86b595dc78789d07502663e50de672fe80f33a4",
+        "expected_result": 324,
+        "expected_bridge_status": 0
+      },
+      "base_displacement": {
+        "sha256": "8fd27f90c9961815f12506c9fd870953f1465fbf96670135172917b21917b9c3",
+        "expected_result": -64,
+        "expected_bridge_status": -73
+      }
+    },
+    "invalid_target": "Unapproved logical RVA rejects before any compiled entry or bridge call",
+    "native_and_arm64_emulation": "Both fixtures passed at O0 and O2; 40 focused Windows host tests also passed",
+    "simulator_execution": "Xcode 27.3 (27C47); ad hoc signed ARM64 app returned RIP 324 and base -64, rejected the invalid target before dispatch, and matched both identities to its manifest",
+    "physical_device_execution": "User-supplied iPhone14,5 / iOS 27.3 report passed against the validated IPA. Both fixture identities and the source revision matched. RIP 324 and base -64 each used one bridge call with verified pointers. The invalid target reached neither a linked entry nor the bridge. No JIT, dynamic mapping, or fallback was reported."
+  },
+  "linked_abi_gaps": {
+    "build_revision": "0bccfdd01c21291dabd83d466c8582db95aee061",
+    "workflow_run": 52019903113,
+    "device_package_validation": "Passed for sideloading with iPhoneOS SDK 27.3 and minimum iOS 17.0",
+    "native_windows_x64": "O0 and O2 passed; the live original frame unwound with a 48-byte stack advance",
+    "arm64_emulation": "O0 and O2 passed for mixed floating-point arguments and return, callback reentry, and one modeled guest frame",
+    "simulator_execution": "ARM64 O2 passed all three ABI gap checks and matched the manifest; live stack advance 96 bytes",
+    "fp_return": 5.25,
+    "callback_returns": [26, -81],
+    "modeled_unwind": {"frame_allocation_bytes": 40, "caller_rsp_offset": 64, "caller_rip": "0x1234"},
+    "physical_device_execution": "User-supplied iPhone14,5 report on iOS 27.3 passed against the validated O2 IPA. Source revision and all three fixture identities matched. FP returned 5.25 and the two callbacks returned 26 and -81. The live ARM64 unwind reached the generated function and its caller and advanced SP by 96 bytes. The report recorded no errors, unavailable results, JIT, dynamic executable mapping, or fallback."
+  },
+  "linked_process_startup": {
+    "source_revision": "c251abff1d25d84ed9ae3807ab0d3af978a59cd1",
+    "workflow_run": 52022168628,
+    "parse": "PE32+ x86-64 headers and section extents validated",
+    "mapping": "Inert bytes and guest section permissions",
+    "relocations": "DIR64 and ABSOLUTE padding",
+    "imports": "Named regular and explicitly prebound delay imports using synthetic tokens",
+    "tls": "Template, zero fill, logical slot zero and independent blocks",
+    "initial_state": "Logical RIP, RSP, RFLAGS, zero integer arguments and bounded stack",
+    "raw_entry_transfer": "Unsupported",
+    "linked_entry": "One approved original entry translated to linked typed services",
+    "termination": {"normal": 42, "repeat": 42, "propagated_error": -23},
+    "windows_exception_dispatch": "Unsupported",
+    "verification": "Windows x64 model tests and linked probe; ARM64 emulation of the linked probe at O0 and O2",
+    "apple_objects": "ARM64 Mach-O headers and defined symbols verified locally; entry object contains the synthetic PE digest",
+    "github_host_verification": "Attempt 2 passed 73 tests each on Windows and Linux, plus the O0 and O2 startup probe",
+    "device_package_validation": "ARM64 sideload IPA for SDK 27.3 and minimum iOS 17.0 verified against the synthetic PE digest",
+    "device_package_artifact": 17941705820,
+    "simulator_execution": "Signed ARM64 app passed on Xcode 27.3. The report matched the manifest and confirmed exit 42, repeat 42 and propagated error -23 with one call to each linked service per case.",
+    "physical_device_execution": "User-supplied iPhone14,5 report on iOS 27.3 passed against the validated IPA. Source revision, SDK, and synthetic PE identity matched. Exit 42, repeat 42 and propagated error -23 each used one call to each linked service. The report recorded no JIT, dynamic executable mapping, or fallback and marked raw PE transfer unsupported."
+  },
+  "linked_dxgi_presentation": {
+    "source_revision": "3391adb7aa81e230062227c28fbc2f404c61c472",
+    "workflow_run": 52027231921,
+    "artifact_id": 17943122334,
+    "device_package_validation": "iPhoneOS SDK 27.3, minimum iOS 18.0. Fixture digest embedded and layer binding exported.",
+    "dxmt_revision": "894091fc2525a7f3efb711a8f49a7ba0529c0d03",
+    "madeira_revision": "34a2c9c2a8f7b9a4b19b4cd5fa70ac84d80fa9c8",
+    "fixture": "fixtures/dxgi_guest.S",
+    "fixture_scope": "One BGRA8 windowed DXMT swap chain and an original red/green/blue clear pattern",
+    "frame_evidence": "DXGI submission, positive Metal drawable callbacks, matching screen recording or two screenshots",
+    "physical_device_execution": "Pending"
+  },
+  "device": {
+    "synthetic_aot_to_dxmt": "User-supplied on-device report passed local schema and acceptance checks for d2f43f7.",
+    "game_ipa_size_bytes": null,
+    "game_peak_memory_bytes": null,
+    "game_runtime_compatible": null,
+    "free_play_attempted": false,
+    "sustained_gameplay_attempted": false
+  }
+}

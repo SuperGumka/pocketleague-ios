@@ -1,6 +1,7 @@
 """Reproduce the Windows oracle and offline AOT backend evaluation on original fixtures."""
 
 import argparse
+from bisect import bisect_right
 import hashlib
 import json
 from pathlib import Path
@@ -93,9 +94,47 @@ def tls_callback_rvas(image):
     raise ValueError("unterminated or oversized TLS callback table")
 
 
+def mingw_tls_jump_tables(image):
+    """Recover the MinGW DLL TLS switch with signed offsets from its read-only table."""
+    rva, size = image.directories.get("exception", (0, 0))
+    if not size or size % 12:
+        return
+    ranges = sorted((start, end) for start, end, _ in struct.iter_unpack("<III", image.at_rva(rva, size)))
+    starts = [start for start, _ in ranges]
+    # cmp edx,3; ja default; mov eax,edx; lea rcx,[rip+disp32];
+    # movsxd rax,[rcx+rax*4]; add rax,rcx; jmp rax.
+    switch = re.compile(
+        rb"\x83\xfa\x03\x0f\x87(.{4})\x89\xd0\x48\x8d\x0d(.{4})"
+        rb"\x48\x63\x04\x81\x48\x01\xc8\xff\xe0", re.DOTALL
+    )
+    for section in image.sections:
+        if not section.flags & 0x20000000:
+            continue
+        code = image.at_rva(section.rva, min(section.virtual_size, section.raw_size))
+        for match in switch.finditer(code):
+            begin = section.rva + match.start()
+            branch = section.rva + match.end() - 2
+            owner = bisect_right(starts, begin) - 1
+            table = begin + 18 + struct.unpack("<i", match[2])[0]
+            default = begin + 9 + struct.unpack("<i", match[1])[0]
+            table_section = next((s for s in image.sections if s.name == ".rdata" and
+                                  s.rva <= table and table + 16 <= s.rva + min(s.raw_size, s.virtual_size)), None)
+            if owner < 0 or table_section is None or table_section.flags & 0x80000000:
+                continue
+            lower, upper = ranges[owner]
+            targets = tuple(table + offset for offset in struct.unpack("<4i", image.at_rva(table, 16)))
+            if all(lower <= target < upper and executable_target(image, target)
+                   for target in (default, branch, *targets)):
+                yield branch, tuple(dict.fromkeys(targets))
+
+
 def write_symbols(directory, image):
     directory.mkdir()
-    (directory / "jumptables.tsv").write_text("entry\n", encoding="ascii")
+    tables = ["entry\ttargets"]
+    for branch, targets in mingw_tls_jump_tables(image):
+        destinations = ",".join(f"{image.image_base + target:x}" for target in targets)
+        tables.append(f"{image.image_base + branch:x}\t{destinations}")
+    (directory / "jumptables.tsv").write_text("\n".join(tables) + "\n", encoding="ascii")
     callbacks = dict.fromkeys(tls_callback_rvas(image))
     rows = ["entry"]
     rows.extend(f"{image.image_base + callback:x}" for callback in callbacks)

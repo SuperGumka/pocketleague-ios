@@ -1,5 +1,48 @@
 # Performance
 
+The original Windows reference reports a sum of 94. The offline x86recomp run recovered 1,062 entries covering 67,315 instructions. These counts describe the generated table. Full-process startup and total time, peak physical footprint, cleanup across repeat runs and thermal state need measurements from the signed iPhone app. Compare O2, O3 and ThinLTO on the A15 after validating the result and lifecycle trace. [A15 measurement plan](docs/A15_OPTIMIZATION.md)
+
+The [DXGI presentation diagnostic](docs/DXGI_PRESENTATION.md) records accepted DXGI submissions and Metal display intervals separately for a short, paced color-clear fixture. On iPhone 13, the 10-second run recorded 97 successful `Present` calls and 96 positive Metal display timestamps; the 95 measured intervals had a 100.06 ms median and 103.05 ms mean. Thermal state remained 0 at both endpoints. Its results cannot estimate game frame pacing or gameplay throughput.
+
+On iPhone 13, the 500 ms audio fixture logged 558 ms between the player start and completion events. The controller report logged 375 events after reconnecting. Both diagnostics timestamp app events against system uptime. Audio and input latency remain unmeasured.
+
+The two fixed indirect-call cases are correctness diagnostics. Their return values, bridge-call checks, and invalid-target rejection provide no device timing or peak memory measurements.
+
+The linked floating-point, callback and unwind cases check correctness. The unwind report gives the native stack-pointer advance in bytes.
+
+## Larger linked AOT fixture
+
+Original PE workers were generated in 4, 12 and 24 separate translation units. Each has one direct nested call and one statically recovered indirect bridge call. The PE relocation pass verified exactly three DIR64 entries per worker at the preferred base and at a base 2 MiB higher. The linked test checked both table views, rejected an altered target, and called the native-linked worker for a positive and deliberate negative result.
+
+Single runs on Windows x64 with Python 3.12.10, Capstone 5.0.6, Zig 0.15.2 and Unicorn 2.1.4. Times are wall clock. Lift includes PE validation, two inert preparations and C output. Compile is the sum of separate ARM64 compiler invocations. Link is a separate ELF link. The emulator test includes setup, and the native test includes child process startup. Peak build memory was not collected.
+
+| Workers | Opt | PE bytes | C bytes | Lift ms | ARM64 compile s | Link s | Object bytes | ELF bytes | ELF text bytes | Emulated test ms | Native test ms |
+| ---: | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 4 | O0 | 2560 | 6514 | 5.56 | 0.837 | 0.138 | 42232 | 1004872 | 126848 | 7.07 | 38.58 |
+| 4 | O2 | 2560 | 6514 | 5.26 | 0.634 | 0.136 | 39336 | 19072 | 996 | 1.85 | 20.42 |
+| 12 | O0 | 3584 | 18992 | 14.26 | 1.988 | 0.183 | 100728 | 1034632 | 135200 | 10.84 | 38.23 |
+| 12 | O2 | 3584 | 18992 | 13.45 | 2.059 | 0.178 | 91448 | 41632 | 1604 | 2.42 | 38.53 |
+| 24 | O0 | 5632 | 37760 | 26.91 | 3.864 | 0.231 | 188512 | 1079304 | 147728 | 18.62 | 39.81 |
+| 24 | O2 | 5632 | 37760 | 26.19 | 4.128 | 0.222 | 169624 | 75504 | 2516 | 2.87 | 38.35 |
+| 24 | O2 ThinLTO | 5632 | 37760 | 27.91 | 3.119 | 0.182 | 346068 | 78064 | 3612 | 5.31 | 37.52 |
+
+All rows passed. The O0 ELF sizes include compiler runtime and debug sections. The ThinLTO object column counts intermediate bitcode containers. The fixtures repeat one bounded pattern, so these numbers do not estimate game build sizes or runtime performance. Reproduce with `python -m scripts.large_aot benchmark` and `python -m scripts.large_aot benchmark --count 24 --opt O2 --thin-lto`.
+
+### Xcode IPA size comparison
+
+GitHub [run 51986442213](https://github.com/SuperGumka/pocketleague-ios/actions/runs/51986442213) used Xcode 27.3 (27C47), iPhoneOS SDK 27.3, ARM64 and iOS 17.0 deployment. The same runner built a 17,731-byte baseline IPA with the larger fixture feature disabled. The table changes the optimization setting only for the larger fixture objects. The final app link invocation also compiles two Objective-C sources, so its time includes that work. These are single cold/warm runner observations, not stable timing estimates.
+
+| Workers | Opt | Lift ms | Fixture compile s | App link invocation s | Fixture Mach-O objects, B | App executable, B | IPA, B | IPA delta, B |
+| ---: | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 4 | O0 | 14.59 | 0.255 | 0.874 | 12072 | 97320 | 21044 | +3313 |
+| 4 | O2 | 3.90 | 0.235 | 0.910 | 5848 | 96872 | 20034 | +2303 |
+| 12 | O0 | 8.77 | 1.077 | 1.217 | 28728 | 114488 | 21760 | +4029 |
+| 12 | O2 | 7.84 | 0.544 | 0.854 | 11432 | 97176 | 20340 | +2609 |
+| 24 | O0 | 86.30 | 6.364 | 3.334 | 53728 | 115680 | 22627 | +4896 |
+| 24 | O2 | 18.24 | 1.299 | 1.147 | 19824 | 97624 | 20738 | +3007 |
+
+The standard 12-worker O2 package passed IPA validation. The corresponding ad hoc signed ARM64 Simulator app reported 24 calls and checksum 3858. A user-supplied iPhone 13 (`iPhone14,5`) report on iOS 27.3 matched build `803c16f` and the IPA's fixture identity. It recorded the same 24 calls and checksum 3858. The single fixture run took about 1.17 µs. Process footprint was 5,244,504 bytes at both the before and after samples. These are one elapsed-time measurement and two whole-process memory samples. They do not measure peak memory or sustained workload performance.
+
 ## Synthetic baseline on Windows x64
 
 Local run on 2026-12-26 using Python 3.12.10 and Zig 0.15.2. Each variant ran one warmup, then 21 timed batches of 250,000 native C iterations with a checksum of 3. An iteration includes input variation, the lifted guest and a read of its output. Timing is wall-clock and includes native loop overhead. Binary size is the full host DLL, including compiler-generated sections and alignment.
@@ -28,7 +71,7 @@ The user's iPhone 13 report confirms DXMT device/context interfaces, DXBC shader
 
 The combined test is a correctness gate, not a performance benchmark. Its original fixture is statically lifted from x86-64 PE to C and compiled into the iPhone ARM64 app. It calls a fixture-mapped C bridge with an operation, vertex count, marker, and pointer to vertex data. The bridge passes that data to `ID3D11Device::CreateBuffer`, creates DXBC shaders and a render target through the pinned DXMT D3D11 frontend, and validates mapped pixel readback. The app writes `pocket-aot-dxmt-report.json`; host-side report validation is available through `python -m scripts.check_aot_dxmt_report REPORT.json`.
 
-No combined-path timing or device result is recorded yet. The code and host ABI/report tests are implemented, but the Xcode runner build and iPhone 13 report have not been independently observed in this workspace. The earlier direct DXMT test and sustained runs do not establish this combined path.
+The user-supplied combined report for `d2f43f7` passed the local checker on iPhone 13 / iOS 27.3. It recorded exact readback without fallback and 5,193,728 bytes of Metal allocation. The report contains no frame timing. The [executable audit](docs/EXECUTABLE_AUDIT.md) records the current unknowns for game IPA size and iPhone memory.
 
 The new DXMT load control uses a 512 × 512 RGBA8 target, one stable triangle pipeline, eight triangle draws per frame, a 60 Hz target cadence, and 1, 5 or 20 minute durations. DXMT flushes and waits for its GPU queue after each frame, then waits out the remainder of the 16.67 ms target interval. A missed deadline means the measured offscreen work from frame start through DXMT idle completion exceeded 16.67 ms; it does not mean a presented frame was dropped. `frame_interval` is the steady-clock start-to-start interval and includes the pacing wait.
 
