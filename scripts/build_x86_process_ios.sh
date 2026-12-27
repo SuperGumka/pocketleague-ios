@@ -31,7 +31,25 @@ plutil -insert PocketSourceRevision -string "$(git rev-parse HEAD)" "$app/Info.p
 plutil -insert PocketX86recompRevision -string "$(git -C "$source_dir" rev-parse HEAD)" "$app/Info.plist"
 entries=$(grep -Ec '^[[:space:]]*\{0x[[:xdigit:]]+u, &gen::f_[[:xdigit:]]+\},$' "$generated/table.cpp")
 plutil -insert PocketRecoveredEntryCount -integer "$entries" "$app/Info.plist"
-python -m scripts.signed_aot verify executable "$app/PocketLeague"
+entry_symbol=$(python - "$reference/fixture.exe" "$generated/table.cpp" <<'PY'
+from pathlib import Path
+import re
+import sys
+
+from PocketRecompiler.pe import Image
+
+image = Image(Path(sys.argv[1]).read_bytes())
+address = image.image_base + image.entry
+table = Path(sys.argv[2]).read_text()
+match = re.search(rf"0x{address:x}u, &gen::(f_[0-9a-f]+)", table, re.IGNORECASE)
+if not match:
+    raise SystemExit("the generated table lacks the original executable entry")
+print(match[1])
+PY
+)
+python -m scripts.signed_aot verify executable "$app/PocketLeague" --symbol _main
+xcrun nm -gU "$app/PocketLeague" > "$stage/linked-symbols.txt"
+grep -qE "gen[0-9]+$entry_symbol"'E' "$stage/linked-symbols.txt"
 ditto -c -k --keepParent "$stage/Payload" "$stage/PocketLeague-Full-Process.ipa"
 python -m scripts.validate_ipa "$stage/PocketLeague-Full-Process.ipa" --bundle "$bundle" --for-sideloading
 mv "$stage/PocketLeague-Full-Process.ipa" "$out/"

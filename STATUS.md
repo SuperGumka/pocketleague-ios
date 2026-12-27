@@ -1,6 +1,6 @@
 # Status
 
-The original EXE and DLL produce the expected sum of 94 on Windows x64 and through the experimental x86recomp runtime on Ubuntu. The Ubuntu run entered the original PE entry, completed the worker, and passed controlled initialization and thread failures. The locally captured Windows reference has 24 loader events. The Apple SDK previously linked a generated leaf into an ARM64 iPhoneOS Mach-O. The full-process app and physical iPhone test remain open. [Full PE runtime evaluation](docs/FULL_PE_RUNTIME.md)
+The original EXE and DLL produce the expected sum of 94 on Windows x64, Ubuntu and Apple ARM64. Both x86recomp hosts matched all 24 native loader events and passed controlled initialization and thread failures. The Apple SDK verified the updated runtime objects for iPhoneOS. The full-process IPA build and physical iPhone test are separate. [Full PE runtime evaluation](docs/FULL_PE_RUNTIME.md)
 
 ## Verified on Windows x64
 

@@ -1,6 +1,6 @@
 import unittest
 
-from scripts.check_x86_process import verify_trace
+from scripts.check_x86_process import verify_device, verify_trace
 
 
 IMAGES = {
@@ -37,3 +37,21 @@ class ProcessTraceTests(unittest.TestCase):
         ):
             with self.subTest(trace=changed), self.assertRaises(ValueError):
                 verify_trace(changed, IMAGES)
+
+    def test_device_report_requires_a_matching_result_and_entry(self):
+        windows = {
+            "images": {name: {**image, "sha256": name} for name, image in IMAGES.items()},
+            "windows_oracle": {"sum": 94},
+        }
+        trace = example_trace()
+        lifecycle = verify_trace(trace, IMAGES)
+        report = {
+            "schema_version": 1, "mode": "normal", "status": "passed",
+            "jit_used": False, "fallback_used": False, "expected_sum": 94, "actual_sum": 94,
+            "exe_sha256": "fixture.exe", "dll_sha256": "fixture.dll", "exit_status": 0,
+            "guest_result": {"sum": 94}, "trace": "PL_ENTRY 256 140001700\n" + trace,
+        }
+        verify_device(report, windows, lifecycle)
+        for changed in ({"actual_sum": 95}, {"exe_sha256": "other.exe"}, {"trace": trace}):
+            with self.subTest(changed=changed), self.assertRaises(ValueError):
+                verify_device({**report, **changed}, windows, lifecycle)
