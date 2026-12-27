@@ -50,16 +50,52 @@ def verify_trace(events, images, *, require_worker=True):
              bool(int(reserved, 16))) for kind, module, reason, thread, base, target, reserved in lifecycle]
 
 
+def verify_device(report, reference, native_lifecycle):
+    expected = reference["windows_oracle"]
+    mode = report["mode"]
+    statuses = {"normal": 0, "reject-init": 1114, "reject-thread": 3}
+    if report["schema_version"] != 1 or report["status"] != "passed" or mode not in statuses:
+        raise ValueError("the iPhone diagnostic did not report a passing supported mode")
+    if report["jit_used"] is not False or report["fallback_used"] is not False or report["expected_sum"] != expected["sum"]:
+        raise ValueError("unexpected execution backend or expected result")
+    for module, key in (("fixture.exe", "exe_sha256"), ("fixture.dll", "dll_sha256")):
+        if report[key] != reference["images"][module]["sha256"]:
+            raise ValueError(f"{module} differs from the native Windows oracle")
+    events = report["trace"]
+    if "PL_ERROR " in events or report["exit_status"] != statuses[mode]:
+        raise ValueError(f"unexpected result for {mode}")
+    if mode == "normal":
+        if report["guest_result"] != expected or report["actual_sum"] != expected["sum"] or "PL_ENTRY " not in events:
+            raise ValueError("the complete iPhone result differs from the Windows oracle")
+        if verify_trace(events, reference["images"]) != native_lifecycle:
+            raise ValueError("the iPhone loader lifecycle differs from native Windows")
+    elif "PL_THREAD enter " in events or f"PL_RESULT {statuses[mode]}" not in events.splitlines():
+        raise ValueError("incorrect controlled failure trace")
+    elif mode == "reject-init" and "PL_ENTRY " in events:
+        raise ValueError("the EXE entry ran after initialization failed")
+    elif mode == "reject-thread" and ("PL_ENTRY " not in events or "PL_THREAD rejected target " not in events):
+        raise ValueError("the guest did not reach the controlled worker failure")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--runner", required=True, type=Path)
+    target = parser.add_mutually_exclusive_group(required=True)
+    target.add_argument("--runner", type=Path)
+    target.add_argument("--device-report", type=Path)
     parser.add_argument("--reference", required=True, type=Path)
-    parser.add_argument("--out", required=True, type=Path)
+    parser.add_argument("--out", type=Path)
     args = parser.parse_args()
     reference = json.loads((args.reference / "evaluation.json").read_text())
     expected = reference["windows_oracle"]
     native_trace = (args.reference / "windows-process.trace").read_text(encoding="utf-8")
     native_lifecycle = verify_trace(native_trace, reference["images"], require_worker=False)
+    if args.device_report:
+        report = json.loads(args.device_report.read_text(encoding="utf-8"))
+        verify_device(report, reference, native_lifecycle)
+        print(f"iPhone full-process report passed for {report['mode']}")
+        return
+    if args.out is None:
+        parser.error("--runner requires --out for the execution traces")
     for name in ("fixture.exe", "fixture.dll"):
         digest = hashlib.sha256((args.reference / name).read_bytes()).hexdigest()
         if digest != reference["images"][name]["sha256"]:

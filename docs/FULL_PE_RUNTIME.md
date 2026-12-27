@@ -10,9 +10,19 @@ The profile validates TLS callback destinations in the compiled table, binds sta
 
 The native Windows debugger trace records the 24 loader notifications through the five callback addresses and the DLL entry point. The separate CRT calls to TLS functions also appear in the raw trace. The host checker compares the full result object and the loader notification sequence, accounting for the different load addresses and thread IDs. It verifies the module arguments, callback RVAs, DLL entry RVA, reserved arguments and distinct main and worker identities. [PE TLS callback format](https://learn.microsoft.com/en-us/windows/win32/debug/pe-format#tls-callback-functions), [Windows DLL entry point](https://learn.microsoft.com/en-us/windows/desktop/Dlls/dllmain)
 
-The first linked Linux execution stopped at a missing target inside the MinGW TLS switch. The offline evaluator supplies the lifter's jump-table input after validating the read-only table and its destination ranges against the original PE. With that input Ubuntu ran the original PE to completion, matched the full Windows result with sum 94, and returned the expected statuses for controlled initialization and worker failures. The next comparison uses the native callback trace and the PE-defined TLS reserved argument. [Passing host run](https://github.com/SuperGumka/pocketleague-ios/actions/runs/52163794034/job/161303359840)
+The first linked Linux execution stopped at a missing target inside the MinGW TLS switch. The offline evaluator supplies the lifter's jump-table input after validating the read-only table and its destination ranges against the original PE. With that input Ubuntu ran the original PE to completion, matched the full result with sum 94 and all 24 native Windows loader events, and returned the expected statuses for controlled initialization and worker failures. [Passing host run](https://github.com/SuperGumka/pocketleague-ios/actions/runs/52164463932/job/161305785253)
 
 The fixture does not import the optional CORE-MATH functions. The host-only link provides rejection functions for those CRT paths, and execution fails if one is reached. On iPhone, the existing upstream 64 GiB guest virtual address reservation, host stack ownership and temporary-file handling also need validation against the app sandbox and 16 KiB host pages. The guest reservation and stack limits are virtual address sizes. The iPhone diagnostic must measure physical footprint separately.
+
+## Physical iPhone diagnostic
+
+The GitHub workflow builds the Windows reference, compiles the corresponding runtime and translated code with the iPhoneOS SDK, and packages the one-shot diagnostic as the **PocketLeague-Full-Process-IPA** artifact. Sideload it using the same signing workflow as the earlier diagnostics. Open **PocketLeague Process**, choose **Run once**, and use **Share report** to export **pocket-full-x86recomp-process-report.json**. To test either controlled failure, quit the app and reopen it before choosing the mode. Keep the report from each run.
+
+Run the report checker below after extracting **PocketLeague-Windows-oracle** from the same workflow run into **out/windows-reference**.
+
+    python -m scripts.check_x86_process --device-report pocket-full-x86recomp-process-report.json --reference out/windows-reference
+
+The report includes the EXE and DLL hashes, the guest result, lifecycle trace, elapsed time, memory footprint snapshots, and thermal states. Peak footprint, per-stage timings and the in-app 100- and 1,000-run modes need a resettable runtime.
 
 ## Runtime shape
 

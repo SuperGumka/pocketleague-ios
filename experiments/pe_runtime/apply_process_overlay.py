@@ -27,12 +27,28 @@ def apply(source):
   // Bounded x64 profile: supplied DLLs are statically imported. No dynamic loads.
   bool static_startup = false;
   bool reject_initialization = false;
-  bool reject_worker = false;""")
+  bool reject_worker = false;
+  void (*process_output)(void*, const char*, size_t) = nullptr;
+  void* output_context = nullptr;""")
     replace("runtime.h", "  gaddr stack_lo = 0, stack_hi = 0;", """  gaddr stack_lo = 0, stack_hi = 0;
   std::vector<gaddr> startup_tls;""")
     replace("runtime.h", "Thread* CurrentThread();", """Thread* CurrentThread();
 bool HasLinkedTarget(gaddr target);
-struct StaticProcessExit { uint32_t code; };""")
+struct StaticProcessExit { uint32_t code; };
+void StaticProcessLog(const char* fmt, ...);""")
+    replace("dispatch.cpp", "  InstallFaultHandler();\n  g_exe", """#if !defined(POCKET_PROCESS_IOS)
+  InstallFaultHandler();
+#endif
+  g_exe""")
+    replace("dispatch.cpp", '[[noreturn]] void FatalReport(const char* msg) {',
+            '''[[noreturn]] void FatalReport(const char* msg) {
+#if defined(POCKET_PROCESS_IOS)
+  StaticProcessLog("PL_ERROR %s\\n", msg);
+  throw StaticProcessExit{3};
+#endif''')
+    replace("platform.cpp", "#pragma clang diagnostic push\n#pragma clang diagnostic ignored",
+            "#if !defined(POCKET_PROCESS_IOS)\n#pragma clang diagnostic push\n#pragma clang diagnostic ignored")
+    replace("platform.cpp", "#pragma clang diagnostic pop", "#pragma clang diagnostic pop\n#endif")
     replace("dispatch.cpp", "void Dispatch(Ctx& c, uint64_t target, uint64_t va) {", """bool HasLinkedTarget(gaddr target) {
   if (target - g_exe.lo < g_exe.size)
     return g_exe.table[target - g_exe.lo] != nullptr;
@@ -42,7 +58,20 @@ struct StaticProcessExit { uint32_t code; };""")
 }
 
 void Dispatch(Ctx& c, uint64_t target, uint64_t va) {""")
-    replace("process.cpp", "#include <map>", "#include <map>\n#include <set>\n#include <stdexcept>")
+    replace("process.cpp", "#include <map>", "#include <map>\n#include <cstdarg>\n#include <set>\n#include <stdexcept>")
+    replace("process.cpp", "Thread* CreateGuestThread(uint64_t stack_size) {", """void StaticProcessLog(const char* fmt, ...) {
+  char line[1024];
+  va_list args;
+  va_start(args, fmt);
+  int count = std::vsnprintf(line, sizeof(line), fmt, args);
+  va_end(args);
+  if (count < 0) return;
+  std::fputs(line, stderr);
+  if (g_proc && Game().process_output)
+    Game().process_output(Game().output_context, line, std::min<size_t>(count, sizeof(line) - 1));
+}
+
+Thread* CreateGuestThread(uint64_t stack_size) {""")
     replace("process.cpp", "    const uint64_t saved = c.rsp;", """    struct RestoreStack {
       Ctx& ctx;
       uint64_t saved;
@@ -92,7 +121,7 @@ std::vector<gaddr> StartupCallbacks(const PeImage& img, const char* name) {
 
 void NotifyTls(Thread& t, const PeImage& img, const char* name, uint32_t reason) {
   for (gaddr target : StartupCallbacks(img, name)) {
-    std::fprintf(stderr, "PL_TLS %s %u %u %llx %llx 0\\n", name, reason, t.tid,
+    StaticProcessLog("PL_TLS %s %u %u %llx %llx 0\\n", name, reason, t.tid,
                  (unsigned long long)img.image_base, (unsigned long long)target);
     CallGuest(t.ctx, target, {img.image_base, reason, 0});
   }
@@ -101,7 +130,7 @@ void NotifyTls(Thread& t, const PeImage& img, const char* name, uint32_t reason)
 bool NotifyModule(Thread& t, Module& m, uint32_t reason, gaddr reserved) {
   NotifyTls(t, m.img, m.name.c_str(), reason);
   if (!m.img.entry) return true;
-  std::fprintf(stderr, "PL_DLL %s %u %u %llx %llx %llx\\n", m.name.c_str(), reason, t.tid,
+  StaticProcessLog("PL_DLL %s %u %u %llx %llx %llx\\n", m.name.c_str(), reason, t.tid,
                (unsigned long long)m.img.image_base, (unsigned long long)m.img.entry,
                (unsigned long long)reserved);
   return CallGuest(t.ctx, m.img.entry, {m.img.image_base, reason, reserved}) != 0;
@@ -178,10 +207,12 @@ Thread* CreateGuestThread(uint64_t stack_size) {""")
       } else {
         for (Module* m : attached) NotifyModule(*t, *m, 2, 0);
         NotifyTls(*t, p.img, p.game.exe_name.c_str(), 2);
-        std::fprintf(stderr, "PL_THREAD enter %u %llx %llx\\n", t->tid,
+        StaticProcessLog("PL_THREAD enter %u %llx %llx\\n", t->tid,
                      (unsigned long long)entry, (unsigned long long)*param);
       }
     }
+    if (p.game.static_startup && main_thread)
+      StaticProcessLog("PL_ENTRY %u %llx\\n", t->tid, (unsigned long long)entry);
     r = uint32_t(param ? CallGuest(t->ctx, entry, {*param}) : CallGuest(t->ctx, entry, {}));
   } catch (const GuestThreadExit& e) {
     r = e.code;
@@ -200,7 +231,7 @@ Thread* CreateGuestThread(uint64_t stack_size) {""")
       NotifyTls(*t, p.img, p.game.exe_name.c_str(), reason);
     if (main_thread) attached.clear();
     ClearThreadTls(*t);
-    std::fprintf(stderr, "PL_THREAD exit %u %u\\n", t->tid, r);
+    StaticProcessLog("PL_THREAD exit %u %u\\n", t->tid, r);
   }
   OnGuestThreadFinished(t->tid, r);""")
     replace("process.cpp", "  InitDispatch();\n  InitKernel32State();", """  InitDispatch();
@@ -221,10 +252,25 @@ Thread* CreateGuestThread(uint64_t stack_size) {""")
     replace("process.cpp", "    Wr32(p.img.tls.index_va, 0);", """    if (game.static_startup && !IsVirtualImageRange(p.img, p.img.tls.index_va, 4))
       FatalF("invalid TLS index for %s", game.exe_name.c_str());
     Wr32(p.img.tls.index_va, 0);""")
+    replace("process.cpp", "  StartWatchdog();", """#if !defined(POCKET_PROCESS_IOS)
+  StartWatchdog();
+#endif""")
+    replace("process.cpp", "  InstallSignalStack();\n  RegisterGuestHostThread(\"guest\", t->tid);",
+            """#if !defined(POCKET_PROCESS_IOS)
+  InstallSignalStack();
+  RegisterGuestHostThread("guest", t->tid);
+#endif""")
+    replace("process.cpp", "namespace {\nThread* g_main_thread", "#if !defined(POCKET_PROCESS_IOS)\nnamespace {\nThread* g_main_thread")
+    replace("process.cpp", "  return g_main_exit;\n}", "  return g_main_exit;\n}\n#endif")
+    replace("process.cpp", "  return int(RunOnMainThread(main, p.img.entry));", """#if defined(POCKET_PROCESS_IOS)
+  return int(RunGuestThread(main, p.img.entry, nullptr));
+#else
+  return int(RunOnMainThread(main, p.img.entry));
+#endif""")
     replace("hle/kernel32_sync.cpp", """HLE("kernel32.dll", CreateThread, 6) {
   uint32_t tid;""", """HLE64("kernel32.dll", CreateThread, 6) {
   if (g_proc->x64 && (!HasLinkedTarget(Arg(c, 2)) || Game().reject_worker)) {
-    std::fprintf(stderr, "PL_THREAD rejected target %llx\\n", (unsigned long long)Arg(c, 2));
+    StaticProcessLog("PL_THREAD rejected target %llx\\n", (unsigned long long)Arg(c, 2));
     SetLastError(kErrorInvalidParameter);
     return 0;
   }
@@ -284,14 +330,34 @@ HLE64("ucrtbase.dll", _set_invalid_parameter_handler, kCdecl) {
     FatalF("invalid parameter handler %llx is not linked", (unsigned long long)handler);
   return previous.exchange(handler);
 }''')
+    replace("hle/ucrt_stdio.cpp", "#include <cstring>", """#include <cstring>
+#include <cstdlib>
+#if defined(POCKET_PROCESS_IOS)
+#include <unistd.h>
+#endif""")
     replace("hle/ucrt_stdio.cpp", 'HLE64("ucrtbase.dll", fopen, kCdecl)',
             '''HLE64("ucrtbase.dll", tmpfile, kCdecl) {
+#if defined(POCKET_PROCESS_IOS)
+  const char* directory = std::getenv("TMPDIR");
+  if (!directory || !*directory) FatalF("sandbox temporary directory is unavailable");
+  std::string path = std::string(directory) + "/pocket-fixture-XXXXXX";
+  int fd = mkstemp(path.data());
+  if (fd < 0) return 0;
+  if (unlink(path.c_str()) != 0) {
+    close(fd);
+    return 0;
+  }
+  FILE* file = fdopen(fd, "w+b");
+  if (!file) close(fd);
+#else
   FILE* file = std::tmpfile();
+#endif
   return file ? NewStream(file, false, true) : 0;
 }
 
 HLE64("ucrtbase.dll", puts, kCdecl) {
   const std::string line = GStr(Arg(c, 0)) + "\\n";
+  if (Game().process_output) Game().process_output(Game().output_context, line.data(), line.size());
   Stream& output = Must(StdStream(1), "puts");
   return Write(output, line.data(), line.size()) == line.size() ? 0 : uint32_t(-1);
 }

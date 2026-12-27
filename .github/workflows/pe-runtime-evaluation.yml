@@ -8,6 +8,7 @@ on:
       - 'experiments/pe_runtime/**'
       - 'scripts/evaluate_pe_runtime.py'
       - 'scripts/check_x86_process.py'
+      - 'scripts/build_x86_process_ios.sh'
 
 permissions:
   contents: read
@@ -91,6 +92,19 @@ jobs:
               -isysroot "$sdk" -std=c++20 -I "$source" -O2 -c "$source/runtime/$file" \
               -o "out/runtime-eval/overlay-objects/${file##*/}.o"
           done
+      - name: Package the iPhone full-process diagnostic
+        if: runner.os == 'macOS'
+        run: |
+          generated="$(find "$PWD/out/runtime-eval" -path '*/full/table.cpp' -print -quit)"
+          test -n "$generated"
+          bash scripts/build_x86_process_ios.sh \
+            out/x86recomp-source "${generated%/*}" out/windows-reference out/iphone-process
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        if: runner.os == 'macOS'
+        with:
+          name: PocketLeague-Full-Process-IPA
+          path: out/iphone-process/PocketLeague-Full-Process.ipa
+          if-no-files-found: error
       - name: Link and run the complete process on Apple ARM64
         if: runner.os == 'macOS'
         run: |

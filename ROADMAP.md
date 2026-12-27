@@ -19,7 +19,7 @@
 - [x] Link the x86recomp control into an ARM64 iPhoneOS Mach-O using the Apple SDK.
 - [x] Verify that the offline lift emits dispatch destinations for all five TLS callbacks in the original EXE and DLL.
 - [x] Add an experimental x86recomp overlay for static module startup, linked TLS callbacks and x64 guest thread and CRT services.
-- [ ] Run the unchanged EXE and DLL from the PE entry on the host. Compare the full result, module events and worker lifecycle with the Windows reference.
+- [x] Run the unchanged EXE and DLL from the PE entry on Ubuntu. Compare the full result and loader events with Windows and verify the worker lifecycle.
 - [ ] Link the full runtime into the signed app and verify single, 100-run, 1,000-run and controlled failure modes on iPhone 13.
 - [ ] Connect an original graphical fixture to the same process runner after the host gate passes.
 
