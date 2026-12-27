@@ -61,8 +61,10 @@ plutil -insert PocketSignedAOTIdentity -string "$signed_identity" "$app/Info.pli
 plutil -insert PocketSignedAOTSDK -string "$sdk $sdk_version" "$app/Info.plist"
 plutil -insert PocketSignedAOTSource -string "$(git rev-parse HEAD)" "$app/Info.plist"
 
-link_flags=(-framework Foundation -framework UIKit -framework Metal)
-launcher_sources=(PocketLauncher/main.m PocketGraphics/metal_probe.m)
+device_identity=$(shasum -a 256 PocketLauncher/device_diagnostics.m | cut -d ' ' -f 1)
+plutil -insert PocketDeviceDiagnosticIdentity -string "$device_identity" "$app/Info.plist"
+link_flags=(-framework Foundation -framework UIKit -framework Metal -framework AVFoundation -framework GameController)
+launcher_sources=(PocketLauncher/main.m PocketLauncher/device_diagnostics.m PocketGraphics/metal_probe.m)
 if [[ -n "$dxmt" ]]; then
     for shader in triangle.vs.dxbc triangle.ps.dxbc; do
         cp "$POCKET_DXBC_DIR/$shader" "$app/$shader"

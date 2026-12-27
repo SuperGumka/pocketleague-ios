@@ -102,6 +102,39 @@ class LoaderTests(unittest.TestCase):
         with self.assertRaisesRegex(PEError, "delay import descriptor"):
             prepare(pe.image(), BASE)
 
+    def test_explicit_regular_and_delay_ordinals(self):
+        ordinal = (1 << 63) | 17
+        key = ("host.dll", 17)
+        fake_target = 0x12345678
+        for delay in (False, True):
+            with self.subTest(delay=delay):
+                pe = import_image(delay)
+                pe.put(0x2080, "<Q", ordinal)
+                pe.put(0x2090, "<Q", ordinal)
+                symbols = {key: fake_target}
+                if delay:
+                    prepared = prepare(pe.image(), BASE, symbols)
+                    self.assertEqual(prepared.delay_imports, ((0x2090, key),))
+                    with self.assertRaisesRegex(PEError, "unresolved import"):
+                        bind_delay_imports(prepared, {("host.dll", "17"): fake_target})
+                    mapped = bind_delay_imports(prepared, symbols)
+                    self.assertEqual(struct.unpack_from("<Q", prepared.data, 0x2090)[0], ordinal)
+                else:
+                    with self.assertRaisesRegex(PEError, "unresolved import"):
+                        prepare(pe.image(), BASE, {("host.dll", "17"): fake_target})
+                    prepared = prepare(pe.image(), BASE, symbols)
+                    self.assertEqual(prepared.regular_imports, ((0x2090, key),))
+                    mapped = prepared.data
+                self.assertEqual(struct.unpack_from("<Q", mapped, 0x2090)[0], fake_target)
+
+    def test_ordinal_reserved_bits_are_rejected(self):
+        for delay in (False, True):
+            with self.subTest(delay=delay):
+                pe = import_image(delay)
+                pe.put(0x2080, "<Q", (1 << 63) | (1 << 16) | 17)
+                with self.assertRaisesRegex(PEError, "invalid import ordinal encoding"):
+                    prepare(pe.image(), BASE)
+
     def test_tls_instances_and_invalid_template(self):
         pe = FixturePE()
         pe.directory("tls", 0x2000, 40)

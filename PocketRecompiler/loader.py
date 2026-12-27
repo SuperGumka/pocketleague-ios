@@ -21,7 +21,7 @@ class PreparedImage:
 
 
 def prepare(image, base, symbols=None):
-    """Map a synthetic image and bind explicit (lowercase DLL, name) symbols.
+    """Map a synthetic image and bind explicit (lowercase DLL, name or ordinal) symbols.
 
     Addresses are guest integers. Delay imports are validated and listed, but
     their slots remain untouched until the caller explicitly resolves them.
@@ -126,10 +126,16 @@ def prepare(image, base, symbols=None):
                     raise PEError("invalid import address slot")
                 if not thunk:
                     break
-                if thunk >= 1 << 32:
-                    raise PEError("unsupported import ordinal or malformed name RVA")
-                image.at_rva(thunk, 2)
-                key = (dll, name_at(thunk + 2))
+                ordinal_flag = 1 << 63
+                if thunk & ordinal_flag:
+                    if thunk & ~(ordinal_flag | 0xffff):
+                        raise PEError("invalid import ordinal encoding")
+                    key = (dll, thunk & 0xffff)
+                else:
+                    if thunk >= 1 << 32:
+                        raise PEError("invalid import name RVA")
+                    image.at_rva(thunk, 2)
+                    key = (dll, name_at(thunk + 2))
                 slot = iat + index
                 if slot in import_slots:
                     raise PEError("duplicate import address slot")

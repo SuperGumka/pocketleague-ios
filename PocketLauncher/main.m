@@ -1,6 +1,7 @@
 #import <UIKit/UIKit.h>
 #import <os/proc.h>
 #import "metal_probe.h"
+#import "device_diagnostics.h"
 #include "pocket_probe.h"
 #include "signed_probe.h"
 #include "indirect_probe.h"
@@ -414,18 +415,36 @@ static void PocketAppendLoadSample(const PocketDXMTLoadSample *sample, void *con
     if (![scene isKindOfClass:UIWindowScene.class]) return;
     UIViewController *controller = [UIViewController new];
     controller.view.backgroundColor = UIColor.systemBackgroundColor;
+    UILayoutGuide *safe = controller.view.safeAreaLayoutGuide;
+    UIScrollView *scroll = [UIScrollView new];
+    scroll.translatesAutoresizingMaskIntoConstraints = NO;
+    [controller.view addSubview:scroll];
+    UIButton *devices = [UIButton buttonWithType:UIButtonTypeSystem];
+    devices.translatesAutoresizingMaskIntoConstraints = NO;
+    [devices setTitle:@"Audio and controller tests" forState:UIControlStateNormal];
+    [devices addTarget:self action:@selector(showDeviceDiagnostics) forControlEvents:UIControlEventTouchUpInside];
+    [controller.view addSubview:devices];
     self.statusLabel = [UILabel new];
     self.statusLabel.translatesAutoresizingMaskIntoConstraints = NO;
     self.statusLabel.textColor = UIColor.labelColor;
     self.statusLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleBody];
     self.statusLabel.adjustsFontForContentSizeCategory = YES;
     self.statusLabel.numberOfLines = 0;
-    [controller.view addSubview:self.statusLabel];
+    [scroll addSubview:self.statusLabel];
     NSMutableArray<NSLayoutConstraint *> *constraints = [NSMutableArray arrayWithArray:@[
-        [self.statusLabel.leadingAnchor constraintEqualToAnchor:controller.view.safeAreaLayoutGuide.leadingAnchor constant:24],
-        [self.statusLabel.trailingAnchor constraintEqualToAnchor:controller.view.safeAreaLayoutGuide.trailingAnchor constant:-24],
-        [self.statusLabel.topAnchor constraintEqualToAnchor:controller.view.safeAreaLayoutGuide.topAnchor constant:24],
+        [devices.centerXAnchor constraintEqualToAnchor:safe.centerXAnchor],
+        [devices.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor],
+        [devices.heightAnchor constraintGreaterThanOrEqualToConstant:44],
+        [scroll.topAnchor constraintEqualToAnchor:safe.topAnchor],
+        [scroll.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor],
+        [scroll.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor],
+        [scroll.bottomAnchor constraintEqualToAnchor:devices.topAnchor],
+        [scroll.contentLayoutGuide.widthAnchor constraintEqualToAnchor:scroll.frameLayoutGuide.widthAnchor],
+        [self.statusLabel.leadingAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.leadingAnchor constant:24],
+        [self.statusLabel.trailingAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.trailingAnchor constant:-24],
+        [self.statusLabel.topAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.topAnchor constant:24],
     ]];
+    UIView *last = self.statusLabel;
 #if POCKET_DXMT
     NSArray<NSNumber *> *durations = @[@60, @300, @1200];
     NSArray<NSString *> *titles = @[@"Run 1 minute", @"Run 5 minutes", @"Run 20 minutes"];
@@ -436,7 +455,7 @@ static void PocketAppendLoadSample(const PocketDXMTLoadSample *sample, void *con
         [button setTitle:titles[index] forState:UIControlStateNormal];
         button.tag = durations[index].unsignedIntegerValue;
         [button addTarget:self action:@selector(startLoad:) forControlEvents:UIControlEventTouchUpInside];
-        [controller.view addSubview:button];
+        [scroll addSubview:button];
         [constraints addObject:[button.leadingAnchor constraintEqualToAnchor:self.statusLabel.leadingAnchor]];
         [constraints addObject:[button.topAnchor constraintEqualToAnchor:(previous ? previous.bottomAnchor : self.statusLabel.bottomAnchor) constant:16]];
         previous = button;
@@ -446,14 +465,15 @@ static void PocketAppendLoadSample(const PocketDXMTLoadSample *sample, void *con
     [stop setTitle:@"Stop load" forState:UIControlStateNormal];
     [stop setTitleColor:UIColor.systemRedColor forState:UIControlStateNormal];
     [stop addTarget:self action:@selector(stopLoad) forControlEvents:UIControlEventTouchUpInside];
-    [controller.view addSubview:stop];
+    [scroll addSubview:stop];
     [constraints addObject:[stop.leadingAnchor constraintEqualToAnchor:self.statusLabel.leadingAnchor]];
     [constraints addObject:[stop.topAnchor constraintEqualToAnchor:previous.bottomAnchor constant:16]];
     UIButton *present = [UIButton buttonWithType:UIButtonTypeSystem];
     present.translatesAutoresizingMaskIntoConstraints = NO;
     [present setTitle:@"Test DXGI presentation" forState:UIControlStateNormal];
     [present addTarget:self action:@selector(choosePresentationDuration) forControlEvents:UIControlEventTouchUpInside];
-    [controller.view addSubview:present];
+    [scroll addSubview:present];
+    last = present;
     [constraints addObject:[present.leadingAnchor constraintEqualToAnchor:self.statusLabel.leadingAnchor]];
     [constraints addObject:[present.topAnchor constraintEqualToAnchor:stop.bottomAnchor constant:12]];
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(appWillResignActive:)
@@ -461,6 +481,7 @@ static void PocketAppendLoadSample(const PocketDXMTLoadSample *sample, void *con
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(memoryWarning:)
         name:UIApplicationDidReceiveMemoryWarningNotification object:nil];
 #endif
+    [constraints addObject:[scroll.contentLayoutGuide.bottomAnchor constraintEqualToAnchor:last.bottomAnchor constant:12]];
     [NSLayoutConstraint activateConstraints:constraints];
     self.statusLabel.text = @"Running PocketLeague diagnostics…";
     self.window = [[UIWindow alloc] initWithWindowScene:(UIWindowScene *)scene];
@@ -575,6 +596,11 @@ static void PocketAppendLoadSample(const PocketDXMTLoadSample *sample, void *con
             }
         });
     });
+}
+
+- (void)showDeviceDiagnostics {
+    UIViewController *presenter = self.window.rootViewController;
+    if (!presenter.presentedViewController) PocketShowDeviceDiagnostics(presenter);
 }
 
 #if POCKET_DXMT
