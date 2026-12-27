@@ -15,7 +15,7 @@
     "native_windows": "Reference result sum 94 with 24 loader callback and DLL entry events verified.",
     "host_offline_lift": "1,062 recovered entries and five linked TLS destinations",
     "host_full_process": "Ubuntu matched the complete Windows result, including sum 94. Controlled initialization and worker failures passed.",
-    "arm64": "macOS ARM64 matched the full Windows result and 24 loader events. Updated runtime objects compiled for iPhoneOS.",
+    "arm64": "macOS ARM64 matched the full Windows result and 24 loader events. The iPhoneOS SDK linked the complete fixture and runtime into the sideload IPA.",
     "physical_iphone_full_process": "Pending",
     "title_startup_requirements": "Reachability, unsupported services and module coverage remain unknown."
   },

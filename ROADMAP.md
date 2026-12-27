@@ -20,7 +20,9 @@
 - [x] Verify that the offline lift emits dispatch destinations for all five TLS callbacks in the original EXE and DLL.
 - [x] Add an experimental x86recomp overlay for static module startup, linked TLS callbacks and x64 guest thread and CRT services.
 - [x] Run the unchanged EXE and DLL from the PE entry on Ubuntu. Compare the full result and loader events with Windows and verify the worker lifecycle.
-- [ ] Link the full runtime into the signed app and verify single, 100-run, 1,000-run and controlled failure modes on iPhone 13.
+- [x] Package the linked ARM64 iPhoneOS fixture in a sideload IPA for single runs and controlled failures.
+- [ ] Verify the single-run and controlled failure reports on iPhone 13.
+- [ ] Reset the process runtime between in-app executions and verify the 100- and 1,000-run modes.
 - [ ] Connect an original graphical fixture to the same process runner after the host gate passes.
 
 - [x] Map the archived private executable audit to the tested capabilities in the [readiness matrix](docs/EXECUTABLE_AUDIT.md).

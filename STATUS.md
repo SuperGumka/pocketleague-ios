@@ -1,6 +1,6 @@
 # Status
 
-The original EXE and DLL produce the expected sum of 94 on Windows x64, Ubuntu and Apple ARM64. Both x86recomp hosts matched all 24 native loader events and passed controlled initialization and thread failures. The Apple SDK linked the full iPhoneOS app against the statically translated fixture and runtime. Physical iPhone execution requires the device report. [Full PE runtime evaluation](docs/FULL_PE_RUNTIME.md)
+The original EXE and DLL produce the expected sum of 94 on Windows x64, Ubuntu and Apple ARM64. Both x86recomp hosts matched all 24 native loader events and passed controlled initialization and thread failures. The iPhoneOS IPA supports one run per app launch. The package check verified both Windows fixture hashes. Physical execution requires a report from iPhone 13. [Sideload IPA](https://github.com/SuperGumka/pocketleague-ios/actions/runs/52166768141/artifacts/17999455720), [Full PE runtime evaluation](docs/FULL_PE_RUNTIME.md)
 
 ## Verified on Windows x64
 

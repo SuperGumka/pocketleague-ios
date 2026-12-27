@@ -18,7 +18,7 @@ The fixture does not import the optional CORE-MATH functions. The fixture profil
 
 ## Physical iPhone diagnostic
 
-The GitHub workflow builds the Windows reference, compiles the corresponding runtime and translated code with the iPhoneOS SDK, and packages the one-shot diagnostic as the **PocketLeague-Full-Process-IPA** artifact. Sideload it using the same signing workflow as the earlier diagnostics. Open **PocketLeague Process**, choose **Run once**, and use **Share report** to export **pocket-full-x86recomp-process-report.json**. To test either controlled failure, quit the app and reopen it before choosing the mode. Keep the report from each run.
+The GitHub workflow built the one-shot ARM64 diagnostic with the iPhoneOS SDK and verified that the two bundled Windows files match the native reference. Sideload the IPA using the same signing workflow as the earlier diagnostics. Open **PocketLeague Process**, choose **Run once**, and use **Share report** to export **pocket-full-x86recomp-process-report.json**. To test either controlled failure, quit the app and reopen it before choosing the mode. Keep the report from each run. [PocketLeague-Full-Process-IPA](https://github.com/SuperGumka/pocketleague-ios/actions/runs/52166768141/artifacts/17999455720)
 
 Run the report checker below after extracting **PocketLeague-Windows-oracle** from the same workflow run into **out/windows-reference**.
 
