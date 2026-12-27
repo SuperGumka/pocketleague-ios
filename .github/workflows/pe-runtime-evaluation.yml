@@ -1,0 +1,75 @@
+name: PocketLeague PE runtime evaluation
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/pe-runtime-evaluation.yml'
+      - 'experiments/pe_runtime/**'
+      - 'scripts/evaluate_pe_runtime.py'
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12.10'
+      - run: python -m pip install --only-binary=:all: -r requirements-build.txt
+      - run: python -m scripts.evaluate_pe_runtime
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: PocketLeague-Windows-oracle
+          path: out/runtime-eval/evaluation.json
+          if-no-files-found: error
+  upstream:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, xcode-27]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: Awis13/x86recomp
+          ref: 1c90fe3a5dad37d0cca551fc9c8ab66a106ede1e
+          path: out/x86recomp-source
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12.10'
+      - run: python -m pip install --only-binary=:all: -r requirements-build.txt
+      - name: Select Xcode 27.3 when available
+        if: runner.os == 'macOS'
+        run: |
+          if [[ -d /Applications/Xcode_27.3.app/Contents/Developer ]]; then
+            echo 'DEVELOPER_DIR=/Applications/Xcode_27.3.app/Contents/Developer' >> "$GITHUB_ENV"
+          fi
+      - name: Build the upstream offline lifter
+        run: |
+          cmake -S experiments/pe_runtime/upstream -B out/x86recomp-build \
+            -DX86RECOMP_SOURCE="$PWD/out/x86recomp-source" -DCMAKE_BUILD_TYPE=Release
+          cmake --build out/x86recomp-build --parallel 4 --target recomp_lift
+      - name: Check generated code and report whole-image lifting coverage
+        run: |
+          python -m scripts.evaluate_pe_runtime --backend x86recomp \
+            --source out/x86recomp-source --lifter out/x86recomp-build/lifter/recomp_lift
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        if: always()
+        with:
+          name: PocketLeague-offline-lift-${{ matrix.runner }}
+          path: |
+            out/runtime-eval/evaluation.json
+            out/runtime-eval/**/lift_report.txt
+          if-no-files-found: ignore

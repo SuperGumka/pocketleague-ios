@@ -1,0 +1,195 @@
+"""Reproduce the Windows oracle and offline AOT backend evaluation on original fixtures."""
+
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import struct
+import subprocess
+import sys
+import tempfile
+
+from PocketRecompiler.lift import lift
+from PocketRecompiler.pe import Image
+from scripts.build import ROOT, ZIG, build_artifact
+
+
+FIXTURES = ROOT / "experiments/pe_runtime"
+UPSTREAM = "1c90fe3a5dad37d0cca551fc9c8ab66a106ede1e"
+EXPECTED = {"constructor": 11, "dll": True, "tls_process": 1, "tls_thread": 1,
+            "main_tls": 13, "worker_exit": 0, "sum": 94, "score": 47}
+
+
+def build_fixtures(out):
+    out.mkdir(parents=True, exist_ok=True)
+    target = ["-target", "x86_64-windows-gnu", "-O2"]
+    leaf = out / "leaf.exe"
+    obj = out / "leaf.obj"
+    build_artifact(obj, [FIXTURES / "leaf.c"], [
+        *ZIG, "cc", "-target", "x86_64-windows-msvc", "-O2", "-fomit-frame-pointer", "-fno-unwind-tables",
+        "-fno-asynchronous-unwind-tables", "-c", FIXTURES / "leaf.c", "-o", "{output}",
+    ])
+    build_artifact(leaf, [obj], [
+        *ZIG, "lld-link", "/entry:pocket_leaf_entry", "/subsystem:console", "/fixed",
+        "/nodefaultlib", "/timestamp:0", "/out:{output}", obj,
+    ])
+    dll = out / "fixture.dll"
+    # Keep the import library beside the DLL. Both are regenerated together.
+    library = out / "fixture.lib"
+    subprocess.run([
+        *ZIG, "c++", *target, "-shared", str(FIXTURES / "fixture_dll.cpp"),
+        "-Xlinker", "--out-implib", "-Xlinker", str(library), "-o", str(dll),
+    ], check=True, timeout=180)
+    app = out / "fixture.exe"
+    build_artifact(app, [FIXTURES / "fixture_app.cpp", library], [
+        *ZIG, "c++", *target, "-fno-emulated-tls", FIXTURES / "fixture_app.cpp", library, "-o", "{output}",
+    ])
+    return leaf, app, dll
+
+
+def describe(path):
+    raw = path.read_bytes()
+    image = Image(raw)
+    rva, size = image.directories.get("tls", (0, 0))
+    callbacks = int.from_bytes(image.at_rva(rva, 32)[24:], "little") if size >= 40 else 0
+    callback_present = bool(callbacks and int.from_bytes(
+        image.at_rva(callbacks - image.image_base, 8), "little"
+    ))
+    return {
+        "sha256": hashlib.sha256(raw).hexdigest(),
+        "entry_rva": image.entry,
+        "dll": bool(image.flags & 0x2000),
+        "imports": image.module_names(),
+        "delay_imports": image.module_names("delay_import"),
+        "tls_callbacks": callback_present,
+    }
+
+
+def write_symbols(directory, image):
+    directory.mkdir()
+    for name in ("functions", "jumptables"):
+        (directory / f"{name}.tsv").write_text("entry\n", encoding="ascii")
+    rows = ["va\ttype\tordinal\tname"]
+    rva, size = image.directories.get("export", (0, 0))
+    if size >= 40:
+        ordinal, functions, names, targets, strings, indexes = struct.unpack_from(
+            "<6I", image.at_rva(rva, 40), 16
+        )
+        if not 0 <= names <= functions <= 4096:
+            raise ValueError("unsupported fixture export table size")
+        for i in range(names):
+            slot, = struct.unpack("<H", image.at_rva(indexes + 2 * i, 2))
+            if slot >= functions:
+                raise ValueError("fixture export ordinal out of range")
+            target, = struct.unpack("<I", image.at_rva(targets + 4 * slot, 4))
+            if rva <= target < rva + size:
+                raise ValueError("forwarded fixture exports are unsupported")
+            if not any(s.flags & 0x20000000 and s.rva <= target < s.rva + s.mapped_size
+                       for s in image.sections):
+                continue
+            name_rva, = struct.unpack("<I", image.at_rva(strings + 4 * i, 4))
+            off, left = image.backing(name_rva)
+            name, marker, _ = image.read(off, min(left, 256)).partition(b"\0")
+            if not marker or not name or not all(32 < char < 127 for char in name):
+                raise ValueError("invalid fixture export name")
+            rows.append(f"{image.image_base + target:x}\tfunc\t{ordinal + slot}\t{name.decode('ascii')}")
+    (directory / "exports.tsv").write_text("\n".join(rows) + "\n", encoding="ascii")
+
+
+def emit(backend, leaf, output, tool=None, source=None, modules=()):
+    """Keep the original PocketRecompiler path and the pinned offline backend selectable."""
+    output.mkdir()
+    if backend == "pocket":
+        if modules:
+            raise ValueError("PocketRecompiler's existing leaf profile cannot lift modules")
+        generated = output / "guest.c"
+        generated.write_text(lift(Image(leaf.read_bytes())), encoding="utf-8")
+        return [generated]
+    revision = subprocess.check_output(
+        ["git", "-C", str(source), "rev-parse", "HEAD"], text=True
+    ).strip()
+    if revision != UPSTREAM:
+        raise ValueError("offline backend source revision differs from the reviewed commit")
+    args = [str(tool), "--exe", str(leaf), "--manifest", "", "--out", str(output)]
+    for index, image in enumerate((leaf, *modules)):
+        if index:
+            args.extend(["--module", str(image)])
+        symbols = output / f"seeds-{index}"
+        write_symbols(symbols, Image(image.read_bytes()))
+        args.extend(["--symbols", str(symbols)])
+    if not modules:
+        image = Image(leaf.read_bytes())
+        args.extend(["--only", f"{image.image_base + image.entry:x}"])
+    subprocess.run(args, check=True, timeout=180)
+    generated = sorted(output.glob("*.cpp"))
+    if not generated or not (output / "table.cpp").is_file():
+        raise ValueError("upstream lifter did not produce the compiled function table")
+    return generated
+
+
+def lift_findings(path):
+    info, marker, tail = path.read_text(encoding="utf-8").partition("unimplemented:\n")
+    unsupported, marker2, warnings = tail.partition("warnings:\n")
+    if not marker or not marker2:
+        raise ValueError("unknown x86recomp lift report format")
+    warnings = warnings.split("modules:\n", 1)[0].strip().splitlines()
+    return {"summary": info.splitlines(), "unsupported": unsupported.splitlines(), "warnings": warnings}
+
+
+def check_leaf(generated, source, output):
+    paths = [str(p) for p in (FIXTURES / "leaf_runner.cpp", *generated)]
+    flags = ["-std=c++20", "-O2", "-I", str(source / "src")]
+    host = output / "linked-leaf"
+    subprocess.run(["c++", *flags, *paths, "-o", str(host)], check=True)
+    subprocess.run([str(host)], check=True)
+    if sys.platform == "darwin":
+        sdk = subprocess.check_output(["xcrun", "--sdk", "iphoneos", "--show-sdk-path"], text=True).strip()
+        phone = output / "linked-leaf-ios"
+        subprocess.run(["xcrun", "--sdk", "iphoneos", "clang++", "-target", "arm64-apple-ios17.0",
+                        "-mcpu=apple-a15", "-isysroot", sdk, *flags, *paths, "-o", str(phone)], check=True)
+        from scripts.signed_aot import verify_header
+        verify_header(phone, 2)
+        return {"host_dispatch_passed": True, "iphoneos_link_passed": True}
+    return {"host_dispatch_passed": True}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--out", type=Path, default=ROOT / "out" / "runtime-eval")
+    parser.add_argument("--backend", choices=("pocket", "x86recomp"), default="pocket")
+    parser.add_argument("--lifter", type=Path)
+    parser.add_argument("--source", type=Path)
+    args = parser.parse_args()
+    if args.backend == "x86recomp" and (not args.lifter or not args.source):
+        parser.error("x86recomp requires the built --lifter and pinned --source")
+    out = args.out.resolve()
+    leaf, exe, dll = build_fixtures(out)
+    result = {"backend": args.backend, "images": {p.name: describe(p) for p in (leaf, exe, dll)}}
+    if not result["images"][exe.name]["tls_callbacks"] or "fixture.dll" not in result["images"][exe.name]["imports"]:
+        raise ValueError("reference executable lacks the required TLS callback or independent DLL import")
+    if sys.platform == "win32":
+        probe = subprocess.run([str(exe)], cwd=out, check=True, capture_output=True, text=True, timeout=20)
+        result["windows_oracle"] = json.loads(probe.stdout)
+        if result["windows_oracle"] != EXPECTED:
+            raise ValueError("native Windows oracle differs from the expected result")
+        native_leaf = subprocess.run([str(leaf)], cwd=out, timeout=20, check=False)
+        if native_leaf.returncode != 42:
+            raise ValueError(f"native PE leaf returned {native_leaf.returncode}, expected 42")
+        result["windows_leaf_exit"] = native_leaf.returncode
+    # Use a new directory each time so stale generated sources cannot pass validation.
+    run = Path(tempfile.mkdtemp(prefix="lift-", dir=out))
+    generated = emit(args.backend, leaf, run / "leaf", args.lifter, args.source)
+    if args.backend == "x86recomp":
+        findings = lift_findings(run / "leaf" / "lift_report.txt")
+        if findings["unsupported"] or findings["warnings"]:
+            raise ValueError(f"leaf did not lift cleanly: {findings}")
+        result["leaf"] = {**findings, **check_leaf(generated, args.source.resolve(), run)}
+        emit(args.backend, exe, run / "full", args.lifter, args.source, (dll,))
+        result["full_lift"] = lift_findings(run / "full" / "lift_report.txt")
+        result["full_execution"] = "blocked: pinned RunProcess rejects images with TLS callbacks"
+    (out / "evaluation.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
+    print(json.dumps(result, indent=2))
+
+
+if __name__ == "__main__":
+    main()
