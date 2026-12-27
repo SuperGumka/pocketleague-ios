@@ -159,15 +159,27 @@ def main():
     parser.add_argument("--backend", choices=("pocket", "x86recomp"), default="pocket")
     parser.add_argument("--lifter", type=Path)
     parser.add_argument("--source", type=Path)
+    parser.add_argument("--reference", type=Path, help="directory containing the Windows oracle and its three PEs")
     args = parser.parse_args()
     if args.backend == "x86recomp" and (not args.lifter or not args.source):
         parser.error("x86recomp requires the built --lifter and pinned --source")
     out = args.out.resolve()
-    leaf, exe, dll = build_fixtures(out)
+    out.mkdir(parents=True, exist_ok=True)
+    if args.reference:
+        reference = args.reference.resolve()
+        leaf, exe, dll = (reference / name for name in ("leaf.exe", "fixture.exe", "fixture.dll"))
+    else:
+        leaf, exe, dll = build_fixtures(out)
     result = {"backend": args.backend, "images": {p.name: describe(p) for p in (leaf, exe, dll)}}
+    if args.reference:
+        previous = json.loads((reference / "evaluation.json").read_text(encoding="utf-8"))
+        if (previous.get("windows_oracle") != EXPECTED or previous.get("windows_leaf_exit") != 42
+                or previous.get("images") != result["images"]):
+            raise ValueError("the reference files differ from the verified Windows oracle")
+        result["windows_oracle_identity_verified"] = True
     if not result["images"][exe.name]["tls_callbacks"] or "fixture.dll" not in result["images"][exe.name]["imports"]:
         raise ValueError("reference executable lacks the required TLS callback or independent DLL import")
-    if sys.platform == "win32":
+    if sys.platform == "win32" and not args.reference:
         probe = subprocess.run([str(exe)], cwd=out, check=True, capture_output=True, text=True, timeout=20)
         result["windows_oracle"] = json.loads(probe.stdout)
         if result["windows_oracle"] != EXPECTED:

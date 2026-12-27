@@ -28,9 +28,14 @@ jobs:
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
           name: PocketLeague-Windows-oracle
-          path: out/runtime-eval/evaluation.json
+          path: |
+            out/runtime-eval/evaluation.json
+            out/runtime-eval/leaf.exe
+            out/runtime-eval/fixture.exe
+            out/runtime-eval/fixture.dll
           if-no-files-found: error
   upstream:
+    needs: native
     strategy:
       fail-fast: false
       matrix:
@@ -58,6 +63,10 @@ jobs:
           if [[ -d /Applications/Xcode_27.3.app/Contents/Developer ]]; then
             echo 'DEVELOPER_DIR=/Applications/Xcode_27.3.app/Contents/Developer' >> "$GITHUB_ENV"
           fi
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: PocketLeague-Windows-oracle
+          path: out/windows-reference
       - name: Build the upstream offline lifter
         run: |
           cmake -S experiments/pe_runtime/upstream -B out/x86recomp-build \
@@ -66,7 +75,8 @@ jobs:
       - name: Check generated code and report whole-image lifting coverage
         run: |
           python -m scripts.evaluate_pe_runtime --backend x86recomp \
-            --source out/x86recomp-source --lifter out/x86recomp-build/lifter/recomp_lift
+            --source out/x86recomp-source --lifter out/x86recomp-build/lifter/recomp_lift \
+            --reference out/windows-reference
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         if: always()
         with:
