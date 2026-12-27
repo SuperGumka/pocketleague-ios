@@ -27,6 +27,7 @@ jobs:
       - run: python -m scripts.build host
       - run: python -m unittest -v
       - run: python -m scripts.check_process
+      - run: python -m scripts.check_peripheral
       - run: python -m scripts.benchmark
       - if: runner.os == 'Windows'
         run: python -m scripts.build_d3d11

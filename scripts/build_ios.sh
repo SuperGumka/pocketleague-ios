@@ -141,12 +141,19 @@ plutil -insert PocketProcessIdentity -string "$process_identity" "$app/Info.plis
 "${compiler[@]}" -I PocketRuntime -c PocketRuntime/process_probe.c -o "$stage/process-probe.o"
 process_symbols=(--symbol _pocket_process_entry --symbol _pocket_process_identity)
 "$python" -m scripts.signed_aot verify object "$stage/process-entry.o" "${process_symbols[@]}"
+peripheral_source=$("$python" -m scripts.check_peripheral --prepare)
+peripheral_identity=$(shasum -a 256 "${peripheral_source%/*}/guest.exe" | cut -d ' ' -f 1)
+plutil -insert PocketPeripheralIdentity -string "$peripheral_identity" "$app/Info.plist"
+"${compiler[@]}" -I PocketRuntime -c "$peripheral_source" -o "$stage/peripheral-entry.o"
+"${compiler[@]}" -I PocketRuntime -c PocketRuntime/peripheral.c -o "$stage/peripheral.o"
+peripheral_symbols=(--symbol _pocket_peripheral_execute --symbol _pocket_peripheral_identity)
+"$python" -m scripts.signed_aot verify object "$stage/peripheral-entry.o" "${peripheral_symbols[@]}"
 if [[ -n "$dxmt" ]]; then
     # Export the native layer binding for WineMetal's dlsym plus the entries
     # verified below. Unrelated Windows API exports stay outside this app.
     for symbol in _macdrv_functions _pocket_abi_lifted _pocket_signed_aot_identity \
         _pocket_execute_dxgi _pocket_dxgi_identity \
-        "${indirect_symbols[@]}" "${gap_symbols[@]}" "${process_symbols[@]}"; do
+        "${indirect_symbols[@]}" "${gap_symbols[@]}" "${process_symbols[@]}" "${peripheral_symbols[@]}"; do
         if [[ "$symbol" != --symbol ]]; then printf '%s\n' "$symbol"; fi
     done > "$stage/exports.txt"
     link_flags+=("-Wl,-exported_symbols_list,$stage/exports.txt")
@@ -156,11 +163,13 @@ fi
     "${launcher_sources[@]}" "${guest_objects[@]}" "$stage/probe.o" \
     "$stage/signed-guest.o" "$stage/signed-probe.o" "$stage/indirect-probe.o" "$stage/gap-probe.o" \
     "$stage/process-entry.o" "$stage/process-probe.o" \
+    "$stage/peripheral-entry.o" "$stage/peripheral.o" \
     "${link_flags[@]}" -o "$app/PocketLeague"
 "$python" -m scripts.signed_aot verify executable "$app/PocketLeague"
 "$python" -m scripts.signed_aot verify executable "$app/PocketLeague" "${indirect_symbols[@]}"
 "$python" -m scripts.signed_aot verify executable "$app/PocketLeague" "${gap_symbols[@]}"
 "$python" -m scripts.signed_aot verify executable "$app/PocketLeague" "${process_symbols[@]}"
+"$python" -m scripts.signed_aot verify executable "$app/PocketLeague" "${peripheral_symbols[@]}"
 if [[ -n "$dxmt" ]]; then
     "$python" -m scripts.signed_aot verify executable "$app/PocketLeague" \
         --symbol _pocket_execute_dxgi --symbol _pocket_dxgi_identity --symbol _macdrv_functions
