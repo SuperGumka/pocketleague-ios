@@ -1,0 +1,58 @@
+cmake_minimum_required(VERSION 3.25)
+project(PocketLeagueProcessCore LANGUAGES C CXX)
+
+if(NOT IS_DIRECTORY "${X86RECOMP_SOURCE}/src/runtime")
+  message(FATAL_ERROR "Set X86RECOMP_SOURCE to the patched pinned checkout")
+endif()
+if(NOT EXISTS "${POCKET_GENERATED}/table.cpp")
+  message(FATAL_ERROR "Set POCKET_GENERATED to the fixture's generated source directory")
+endif()
+
+include(FetchContent)
+find_package(Threads REQUIRED)
+include("${X86RECOMP_SOURCE}/cmake/softfloat.cmake")
+file(GLOB process_outputs CONFIGURE_DEPENDS "${POCKET_GENERATED}/*.cpp")
+set(runtime "${X86RECOMP_SOURCE}/src/runtime")
+add_library(pocket_process_core OBJECT
+  ${process_outputs}
+  ../unavailable_math.cpp
+  "${runtime}/dispatch.cpp"
+  "${runtime}/guest_alloc.cpp"
+  "${runtime}/guest_memory.cpp"
+  "${runtime}/lazy_mem.cpp"
+  "${runtime}/lifted_table.cpp"
+  "${runtime}/log.cpp"
+  "${runtime}/pe_image.cpp"
+  "${runtime}/platform.cpp"
+  "${runtime}/process.cpp"
+  "${runtime}/sse.cpp"
+  "${runtime}/unwind.cpp"
+  "${runtime}/watchdog.cpp"
+  "${runtime}/x87.cpp"
+  "${runtime}/hle/hle.cpp"
+  "${runtime}/hle/kernel32.cpp"
+  "${runtime}/hle/kernel32_file.cpp"
+  "${runtime}/hle/kernel32_misc.cpp"
+  "${runtime}/hle/kernel32_seh.cpp"
+  "${runtime}/hle/kernel32_sync.cpp"
+  "${runtime}/hle/msvcp140.cpp"
+  "${runtime}/hle/seh64.cpp"
+  "${runtime}/hle/ucrt.cpp"
+  "${runtime}/hle/ucrt_stdio.cpp"
+  "${runtime}/hle/ucrt_time.cpp"
+  "${runtime}/hle/vcruntime.cpp"
+  "${runtime}/hle/vcruntime_eh.cpp"
+  "${runtime}/hle/winmm_timer.cpp"
+)
+target_include_directories(pocket_process_core PUBLIC "${X86RECOMP_SOURCE}/src")
+target_compile_features(pocket_process_core PUBLIC cxx_std_20)
+target_compile_options(pocket_process_core PRIVATE -O2 -g0 -fno-strict-aliasing -ffp-contract=off)
+target_link_libraries(pocket_process_core PUBLIC softfloat Threads::Threads)
+if(APPLE)
+  target_compile_options(pocket_process_core PRIVATE -fno-omit-frame-pointer -mno-omit-leaf-frame-pointer)
+else()
+  target_compile_options(pocket_process_core PRIVATE -fnon-call-exceptions)
+endif()
+
+add_executable(pocket_process_core_runner ../process_runner.cpp)
+target_link_libraries(pocket_process_core_runner PRIVATE pocket_process_core)

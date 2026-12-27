@@ -41,7 +41,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [ubuntu-24.04, xcode-27]
+        runner: [ubuntu-24.04, macos-26]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 25
     steps:
@@ -91,6 +91,17 @@ jobs:
               -isysroot "$sdk" -std=c++20 -I "$source" -O2 -c "$source/runtime/$file" \
               -o "out/runtime-eval/overlay-objects/${file##*/}.o"
           done
+      - name: Link and run the complete process on Apple ARM64
+        if: runner.os == 'macOS'
+        run: |
+          generated="$(find "$PWD/out/runtime-eval" -path '*/full/table.cpp' -print -quit)"
+          test -n "$generated"
+          cmake -S experiments/pe_runtime/process_core -B out/apple-process-host \
+            -DX86RECOMP_SOURCE="$PWD/out/x86recomp-source" -DPOCKET_GENERATED="${generated%/*}" \
+            -DCMAKE_BUILD_TYPE=Release
+          cmake --build out/apple-process-host --parallel 3 --target pocket_process_core_runner
+          python -m scripts.check_x86_process --runner out/apple-process-host/pocket_process_core_runner \
+            --reference out/windows-reference --out out/runtime-eval/apple-process
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         if: always()
         with:
@@ -98,6 +109,7 @@ jobs:
           path: |
             out/runtime-eval/evaluation.json
             out/runtime-eval/**/lift_report.txt
+            out/runtime-eval/apple-process/
           if-no-files-found: ignore
   process-host:
     needs: native
