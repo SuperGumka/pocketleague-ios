@@ -56,8 +56,8 @@
     {
       "feature": "PE loading, relocation and import resolution",
       "status": "partial",
-      "evidence": "Inert mapping, DIR64 and explicit named imports are synthetic-tested. No Windows process loader or executable mapping.",
-      "next": "Combine relocations with a named import in one tiny image."
+      "evidence": "The original EXE bound its static DLL imports and entered its linked PE entry on Ubuntu and Apple ARM64. Alternate-base DIR64 work has separate synthetic coverage.",
+      "next": "Validate full-process rebasing and reached dynamic or forwarded imports."
     },
     {
       "feature": "x86-64 lifting and ABI",
@@ -68,20 +68,20 @@
     {
       "feature": "Windows unwind and TLS",
       "status": "partial",
-      "evidence": "Synthetic TLS template copies and one known-frame unwind pass. No Windows TLS slot allocation, handlers or general exception dispatch.",
-      "next": "Test one saved nonvolatile register and compare one TLS slot across two threads."
+      "evidence": "The host runtime matched all 24 native loader events including five TLS callbacks across four reasons. The fixture checks independent main and worker TLS. A previous diagnostic tested one modeled unwind frame.",
+      "next": "Validate the full process on-device and investigate reached SEH, unwind and dynamic TLS requirements."
     },
     {
       "feature": "Threads, synchronization and virtual memory",
-      "status": "unsupported",
-      "evidence": "CreateThread, WaitForSingleObject, EnterCriticalSection, VirtualAlloc and VirtualProtect imports; no corresponding guest services.",
-      "next": "Measure native versus lifted wait, atomic and memory-protection behavior in bounded fixtures."
+      "status": "partial",
+      "evidence": "The x86recomp fixture started a native worker, signaled an event, joined, and checked its exit code. The runner verified controlled failure and lifecycle. Guest-page protection uses separate host memory permissions.",
+      "next": "Verify in-app cleanup across repeated runs and scope reached title synchronization and virtual memory APIs."
     },
     {
       "feature": "Windows filesystem",
-      "status": "unsupported",
-      "evidence": "CreateFileW, ReadFile and WriteFile imports; only a host-side asset inventory exists.",
-      "next": "Define guest path and handle semantics with synthetic tests."
+      "status": "partial",
+      "evidence": "Ubuntu and Apple ARM64 verified temporary binary stream write, seek, read and close. Existing private metadata identifies CreateFileW, ReadFile and WriteFile imports.",
+      "next": "Verify the temporary stream in the iPhone sandbox and establish reached title filesystem and path requirements."
     },
     {
       "feature": "D3D11 and DXGI",

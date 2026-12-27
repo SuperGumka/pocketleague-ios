@@ -1,6 +1,6 @@
 # Status
 
-The original EXE and DLL produce the expected sum of 94 on Windows x64, Ubuntu and Apple ARM64. Both x86recomp hosts matched all 24 native loader events and passed controlled initialization and thread failures. The Apple SDK verified the updated runtime objects for iPhoneOS. The full-process IPA build and physical iPhone test are separate. [Full PE runtime evaluation](docs/FULL_PE_RUNTIME.md)
+The original EXE and DLL produce the expected sum of 94 on Windows x64, Ubuntu and Apple ARM64. Both x86recomp hosts matched all 24 native loader events and passed controlled initialization and thread failures. The Apple SDK linked the full iPhoneOS app against the statically translated fixture and runtime. Physical iPhone execution requires the device report. [Full PE runtime evaluation](docs/FULL_PE_RUNTIME.md)
 
 ## Verified on Windows x64
 
