@@ -13,7 +13,11 @@ int32_t pocket_process_finish(PocketProcessContext *context, int32_t value) {
     return value < 0 ? value : value + 35;
 }
 
-PocketProcessResult pocket_process_run(unsigned fail_read) {
+PocketProcessResult pocket_process_run(unsigned source, unsigned fail_read) {
+    // This dispatcher accepts no guest address, buffer or path. Only the
+    // compiled-in entry can receive control.
+    if (source != POCKET_PROCESS_LINKED)
+        return (PocketProcessResult){.exit_code = POCKET_PROCESS_REJECTED};
     PocketProcessContext context = {
         .tls = {pocket_process_tls[0], pocket_process_tls[1],
                 pocket_process_tls[2], pocket_process_tls[3]},
@@ -30,9 +34,15 @@ PocketProcessResult pocket_process_run(unsigned fail_read) {
 }
 
 unsigned pocket_process_selftest(void) {
-    PocketProcessResult first = pocket_process_run(0);
-    PocketProcessResult second = pocket_process_run(0);
-    PocketProcessResult failure = pocket_process_run(1);
+    const unsigned rejected[] = {POCKET_PROCESS_INERT, POCKET_PROCESS_EXTERNAL, 0, UINT32_MAX};
+    for (unsigned i = 0; i < sizeof(rejected) / sizeof(*rejected); ++i) {
+        PocketProcessResult result = pocket_process_run(rejected[i], 0);
+        if (result.exit_code != POCKET_PROCESS_REJECTED || result.read_calls ||
+            result.finish_calls || result.finish_argument) return 1;
+    }
+    PocketProcessResult first = pocket_process_run(POCKET_PROCESS_LINKED, 0);
+    PocketProcessResult second = pocket_process_run(POCKET_PROCESS_LINKED, 0);
+    PocketProcessResult failure = pocket_process_run(POCKET_PROCESS_LINKED, 1);
     return (first.exit_code != 42 || first.read_calls != 1 || first.finish_calls != 1 ||
             first.finish_argument != 7 || second.exit_code != 42 || second.finish_argument != 7 ||
             second.read_calls != 1 || second.finish_calls != 1 ||

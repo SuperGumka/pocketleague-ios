@@ -12,9 +12,10 @@ DELAY_SLOT = 0x20B0
 RELOCATED_POINTER = 0x21B0
 TLS_INDEX = 0x2188
 SYMBOLS = {("fixture.dll", "ReadValue"): 0x101, ("fixture.dll", "Finish"): 0x102}
+FINISH_ORDINAL = 17
 
 
-def build_image():
+def build_image(*, ordinal_delay=False):
     data = bytearray(0x800)
     data[:2] = b"MZ"
     struct.pack_into("<I", data, 0x3C, 0x80)
@@ -46,9 +47,10 @@ def build_image():
     put(0x2028, "<8I", 1, 0x2068, 0, DELAY_SLOT, 0x2090, 0, 0, 0)
     put(0x2068, "<12s", b"fixture.dll")
     put(0x2080, "<Q", 0x20C0)
-    put(0x2090, "<Q", 0x20D0)
+    finish_thunk = (1 << 63) | FINISH_ORDINAL if ordinal_delay else 0x20D0
+    put(0x2090, "<Q", finish_thunk)
     put(REGULAR_SLOT, "<Q", 0x20C0)
-    put(DELAY_SLOT, "<Q", 0x20D0)
+    put(DELAY_SLOT, "<Q", finish_thunk)
     put(0x20C0, "<H10s", 0, b"ReadValue")
     put(0x20D0, "<H7s", 0, b"Finish")
     directory("tls", 0x2140, 40)
@@ -68,4 +70,6 @@ if __name__ == "__main__":
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
-    parser.parse_args().output.write_bytes(build_image())
+    parser.add_argument("--ordinal-delay", action="store_true")
+    args = parser.parse_args()
+    args.output.write_bytes(build_image(ordinal_delay=args.ordinal_delay))

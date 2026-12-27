@@ -12,10 +12,14 @@ from PocketRecompiler.process import EntryTransfer, initialize
 from scripts.build import BUILD, CLANG, ROOT, WINDOWS, X64, build_artifact
 
 
-def lower(data):
+def lower(data, *, ordinal_delay=False):
     """Resolve the original entry's two IAT operands to linked C services."""
     base = fixture.BASE + 0x20000
-    process = initialize(data, base, fixture.SYMBOLS)
+    finish_name = ("fixture.dll", "Finish")
+    finish_key = ("fixture.dll", fixture.FINISH_ORDINAL) if ordinal_delay else finish_name
+    symbols = dict(fixture.SYMBOLS)
+    symbols[finish_key] = symbols.pop(finish_name)
+    process = initialize(data, base, symbols)
     thread = process.thread
     entry = thread.rip - base
     code = Image(data).at_rva(entry, 23)
@@ -27,10 +31,10 @@ def lower(data):
     delay = entry + 18 + struct.unpack_from("<i", code, 14)[0]
     bindings = (
         (process.prepared.regular_imports, regular, ("fixture.dll", "ReadValue")),
-        (process.prepared.delay_imports, delay, ("fixture.dll", "Finish")),
+        (process.prepared.delay_imports, delay, finish_key),
     )
     for imports, slot, key in bindings:
-        if imports != ((slot, key),) or struct.unpack_from("<Q", process.data, slot)[0] != fixture.SYMBOLS[key]:
+        if imports != ((slot, key),) or struct.unpack_from("<Q", process.data, slot)[0] != symbols[key]:
             raise PEError("entry operand differs from the approved synthetic import")
     if (struct.unpack_from("<Q", process.data, fixture.RELOCATED_POINTER)[0] != thread.rip
             or process.prepared.tls_index_rva != fixture.TLS_INDEX or len(thread.tls) != 4
@@ -51,21 +55,24 @@ int32_t pocket_process_entry(PocketProcessContext *context) {{
 '''
 
 
-def generated_source():
-    output = BUILD / "process-startup" / "entry.c"
+def generated_source(*, ordinal_delay=False):
+    profile = "process-startup-ordinal" if ordinal_delay else "process-startup"
+    output = BUILD / profile / "entry.c"
     pe = output.with_name("process.exe")
     build_artifact(pe, [ROOT / "fixtures" / "process_fixture.py", ROOT / "PocketRecompiler" / "pe.py"],
-                   [sys.executable, "-m", "fixtures.process_fixture", "{output}"])
+                   [sys.executable, "-m", "fixtures.process_fixture", "{output}",
+                    *(["--ordinal-delay"] if ordinal_delay else [])])
     build_artifact(output, [pe, ROOT / "scripts" / "check_process.py",
                             *[ROOT / "PocketRecompiler" / name for name in ("pe.py", "loader.py", "process.py")]],
-                   generate=lambda: lower(pe.read_bytes()))
+                   generate=lambda: lower(pe.read_bytes(), ordinal_delay=ordinal_delay))
     return output
 
 
-def check():
+def check(*, ordinal_delay=False):
     from scripts.check_arm64 import check_bridge
 
-    entry = generated_source()
+    entry = generated_source(ordinal_delay=ordinal_delay)
+    profile = "ordinal delay" if ordinal_delay else "named delay"
     runtime = ROOT / "PocketRuntime"
     probe = runtime / "process_probe.c"
     dependencies = [entry, probe, runtime / "process_probe.h"]
@@ -77,14 +84,14 @@ def check():
                 *compiler, "-DPOCKET_PROCESS_MAIN=1", "-o", "{output}",
             ])
             subprocess.run([native], check=True)
-            print(f"{opt} Windows x64 linked startup, termination and error propagation passed", flush=True)
+            print(f"{opt} Windows x64 {profile} linked startup, termination and error propagation passed", flush=True)
         arm = entry.with_name(f"process-{opt}.elf")
         build_artifact(arm, dependencies, [
             *compiler, "-target", "aarch64-linux-musl", "-mcpu=apple_a15", "-ffreestanding",
             "-fno-stack-protector", "-nostdlib", "-static", "-fno-pic",
             "-Wl,-e,pocket_process_selftest", "-o", "{output}",
         ])
-        print(f"{opt} A15-targeted ARM64 linked startup and termination:", flush=True)
+        print(f"{opt} A15-targeted ARM64 {profile} linked startup and termination:", flush=True)
         check_bridge(arm)
 
 
@@ -95,3 +102,4 @@ if __name__ == "__main__":
         print(generated_source().as_posix())
     else:
         check()
+        check(ordinal_delay=True)

@@ -11,7 +11,9 @@ from scripts.check_indirect_aot_report import flag, integer
 
 
 def validate(report, platform, manifest):
-    if not isinstance(report, dict) or not integer(report.get("schema_version"), 1):
+    schema = manifest.get("PocketProcessReportVersion", 1)
+    if (not isinstance(report, dict) or type(schema) is not int or schema not in (1, 2)
+            or not integer(report.get("schema_version"), schema)):
         raise ValueError("invalid process report schema")
     for key, expected in (("platform", platform), ("status", "passed"),
                           ("execution", "linked-aot"), ("raw_pe_transfer", "unsupported")):
@@ -39,6 +41,15 @@ def validate(report, platform, manifest):
         fields = {"exit_code": code, "regular_calls": 1, "delay_calls": 1, "finish_argument": argument}
         if not isinstance(values, dict) or any(not integer(values.get(k), v) for k, v in fields.items()):
             raise ValueError(f"{case} startup or termination result mismatch")
+    if schema == 2:
+        build = report.get("app_build")
+        if not isinstance(build, str) or not build or build != manifest.get("CFBundleVersion"):
+            raise ValueError("app_build does not match the bundle manifest")
+        for case in ("inert_request", "external_request"):
+            values = report.get(case)
+            fields = {"exit_code": -25, "regular_calls": 0, "delay_calls": 0, "finish_argument": 0}
+            if not isinstance(values, dict) or any(not integer(values.get(k), v) for k, v in fields.items()):
+                raise ValueError(f"{case} must be rejected before the linked entry")
 
 
 def main():
@@ -61,6 +72,8 @@ def main():
     except (ValueError, KeyError, OSError, zipfile.BadZipFile, plistlib.InvalidFileException) as exc:
         parser.exit(1, f"Process report failed: {exc}\n")
     print(f"Linked startup passed on {args.platform}: exit 42, repeat 42, propagated error -23")
+    if manifest.get("PocketProcessReportVersion") == 2:
+        print("Inert and external requests rejected before entry")
 
 
 if __name__ == "__main__":

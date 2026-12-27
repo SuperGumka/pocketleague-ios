@@ -106,3 +106,14 @@ class ProcessTests(unittest.TestCase):
                            ("error", normal), ("repeat", {**normal, "regular_calls": True})):
             with self.subTest(key=key), self.assertRaisesRegex(ValueError, key):
                 validate({**report, key: value}, "iphoneos", manifest)
+
+        rejected = {"exit_code": -25, "regular_calls": 0, "delay_calls": 0, "finish_argument": 0}
+        manifest_v2 = {**manifest, "PocketProcessReportVersion": 2, "CFBundleVersion": "1"}
+        report_v2 = {**report, "schema_version": 2, "app_build": "1",
+                     "inert_request": rejected, "external_request": rejected}
+        validate(report_v2, "iphoneos", manifest_v2)
+        for key, value in (("inert_request", None), ("external_request", normal),
+                           ("external_request", {**rejected, "regular_calls": 1}),
+                           ("app_build", "2"), ("schema_version", 1)):
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                validate({**report_v2, key: value}, "iphoneos", manifest_v2)

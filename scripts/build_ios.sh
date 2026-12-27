@@ -137,6 +137,7 @@ done
 process_source=$("$python" -m scripts.check_process --prepare)
 process_identity=$(shasum -a 256 "${process_source%/*}/process.exe" | cut -d ' ' -f 1)
 plutil -insert PocketProcessIdentity -string "$process_identity" "$app/Info.plist"
+plutil -insert PocketProcessReportVersion -integer 2 "$app/Info.plist"
 "${compiler[@]}" -I PocketRuntime -c "$process_source" -o "$stage/process-entry.o"
 "${compiler[@]}" -I PocketRuntime -c PocketRuntime/process_probe.c -o "$stage/process-probe.o"
 process_symbols=(--symbol _pocket_process_entry --symbol _pocket_process_identity)

@@ -68,27 +68,35 @@ static NSDictionary *PocketStartupReport(void) {
     NSString *identity = @(pocket_process_identity);
     BOOL matches = [identity isEqual:[bundle objectForInfoDictionaryKey:@"PocketProcessIdentity"]];
     PocketProcessResult first = {0}, repeat = {0}, failure = {0};
+    PocketProcessResult inert = pocket_process_run(POCKET_PROCESS_INERT, 0);
+    PocketProcessResult external = pocket_process_run(POCKET_PROCESS_EXTERNAL, 0);
     if (matches) {
-        first = pocket_process_run(0);
-        repeat = pocket_process_run(0);
-        failure = pocket_process_run(1);
+        first = pocket_process_run(POCKET_PROCESS_LINKED, 0);
+        repeat = pocket_process_run(POCKET_PROCESS_LINKED, 0);
+        failure = pocket_process_run(POCKET_PROCESS_LINKED, 1);
     }
     BOOL passed = matches && first.exit_code == 42 && first.finish_argument == 7 &&
         first.read_calls == 1 && first.finish_calls == 1 && repeat.exit_code == 42 &&
         repeat.finish_argument == 7 && repeat.read_calls == 1 && repeat.finish_calls == 1 &&
         failure.exit_code == -23 && failure.finish_argument == -23 &&
-        failure.read_calls == 1 && failure.finish_calls == 1;
+        failure.read_calls == 1 && failure.finish_calls == 1 &&
+        inert.exit_code == POCKET_PROCESS_REJECTED && !inert.read_calls &&
+        !inert.finish_calls && !inert.finish_argument &&
+        external.exit_code == POCKET_PROCESS_REJECTED && !external.read_calls &&
+        !external.finish_calls && !external.finish_argument;
     return @{
-        @"schema_version": @1, @"status": passed ? @"passed" : @"failed",
+        @"schema_version": @2, @"status": passed ? @"passed" : @"failed",
         @"platform": TARGET_OS_SIMULATOR ? @"simulator" : @"iphoneos",
         @"hardware_model": PocketHardwareModel(), @"ios": UIDevice.currentDevice.systemVersion,
+        @"app_build": [bundle objectForInfoDictionaryKey:@"CFBundleVersion"] ?: @"",
         @"source_revision": [bundle objectForInfoDictionaryKey:@"PocketSignedAOTSource"] ?: @"",
         @"sdk": [bundle objectForInfoDictionaryKey:@"PocketSignedAOTSDK"] ?: @"",
         @"fixture_identity": identity, @"execution": @"linked-aot",
         @"raw_pe_transfer": @"unsupported", @"jit_used": @NO,
         @"dynamic_executable_mapping": @NO, @"fallback_used": @NO,
         @"normal": PocketStartupCase(first), @"repeat": PocketStartupCase(repeat),
-        @"error": PocketStartupCase(failure)
+        @"error": PocketStartupCase(failure),
+        @"inert_request": PocketStartupCase(inert), @"external_request": PocketStartupCase(external)
     };
 }
 
