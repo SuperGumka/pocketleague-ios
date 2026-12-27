@@ -34,6 +34,7 @@ jobs:
             out/runtime-eval/leaf.exe
             out/runtime-eval/fixture.exe
             out/runtime-eval/fixture.dll
+            out/runtime-eval/windows-process.trace
           if-no-files-found: error
   upstream:
     needs: native
@@ -132,7 +133,7 @@ jobs:
           python -m pip install --only-binary=:all: -r requirements-build.txt
       - name: Restore SDL host build
         id: process-sdl
-        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684
+        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684
         with:
           path: out/sdl-install
           key: pocket-process-sdl-3.4.22-ubuntu-24.04-v1
@@ -145,6 +146,12 @@ jobs:
             -DCMAKE_INSTALL_PREFIX="$PWD/out/sdl-install"
           cmake --build out/sdl-build --parallel 4
           cmake --install out/sdl-build
+      - name: Save SDL host build
+        if: steps.process-sdl.outputs.cache-hit != 'true'
+        uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684
+        with:
+          path: out/sdl-install
+          key: ${{ steps.process-sdl.outputs.cache-primary-key }}
       - name: Generate the exact Windows fixture with the offline lifter
         run: |
           cmake -G Ninja -S experiments/pe_runtime/upstream -B out/x86recomp-build \

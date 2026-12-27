@@ -12,9 +12,9 @@
       "x64 guest thread launch and result services",
       "Selected fixture-specific Win32 and CRT handlers"
     ],
-    "native_windows": "Reference result sum 94. Callback event trace pending.",
+    "native_windows": "Reference result sum 94 with 24 loader callback and DLL entry events verified.",
     "host_offline_lift": "1,062 recovered entries and five linked TLS destinations",
-    "host_full_process": "Linked on Linux. First run entered a DLL TLS callback and stopped at an unlifted MinGW jump-table destination.",
+    "host_full_process": "Ubuntu matched the complete Windows result, including sum 94. Controlled initialization and worker failures passed.",
     "arm64": "Standalone compiled leaf linked into an iPhoneOS Mach-O",
     "physical_iphone_full_process": "Pending",
     "title_startup_requirements": "Reachability, unsupported services and module coverage remain unknown."

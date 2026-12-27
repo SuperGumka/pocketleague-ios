@@ -90,17 +90,16 @@ std::vector<gaddr> StartupCallbacks(const PeImage& img, const char* name) {
   return result;
 }
 
-void NotifyTls(Thread& t, const PeImage& img, const char* name, uint32_t reason, gaddr reserved) {
+void NotifyTls(Thread& t, const PeImage& img, const char* name, uint32_t reason) {
   for (gaddr target : StartupCallbacks(img, name)) {
-    std::fprintf(stderr, "PL_TLS %s %u %u %llx %llx %llx\\n", name, reason, t.tid,
-                 (unsigned long long)img.image_base, (unsigned long long)target,
-                 (unsigned long long)reserved);
-    CallGuest(t.ctx, target, {img.image_base, reason, reserved});
+    std::fprintf(stderr, "PL_TLS %s %u %u %llx %llx 0\\n", name, reason, t.tid,
+                 (unsigned long long)img.image_base, (unsigned long long)target);
+    CallGuest(t.ctx, target, {img.image_base, reason, 0});
   }
 }
 
 bool NotifyModule(Thread& t, Module& m, uint32_t reason, gaddr reserved) {
-  NotifyTls(t, m.img, m.name.c_str(), reason, reserved);
+  NotifyTls(t, m.img, m.name.c_str(), reason);
   if (!m.img.entry) return true;
   std::fprintf(stderr, "PL_DLL %s %u %u %llx %llx %llx\\n", m.name.c_str(), reason, t.tid,
                (unsigned long long)m.img.image_base, (unsigned long long)m.img.entry,
@@ -174,11 +173,11 @@ Thread* CreateGuestThread(uint64_t stack_size) {""")
         for (const PeImport& imp : p.img.imports)
           if (Module* m = StaticModule(imp.dll)) AttachStatic(*t, *m, visiting, 1);
         if (p.game.reject_initialization) throw StaticProcessExit{1114};
-        NotifyTls(*t, p.img, p.game.exe_name.c_str(), 1, 1);
+        NotifyTls(*t, p.img, p.game.exe_name.c_str(), 1);
         exe_attached = true;
       } else {
         for (Module* m : attached) NotifyModule(*t, *m, 2, 0);
-        NotifyTls(*t, p.img, p.game.exe_name.c_str(), 2, 0);
+        NotifyTls(*t, p.img, p.game.exe_name.c_str(), 2);
         std::fprintf(stderr, "PL_THREAD enter %u %llx %llx\\n", t->tid,
                      (unsigned long long)entry, (unsigned long long)*param);
       }
@@ -198,7 +197,7 @@ Thread* CreateGuestThread(uint64_t stack_size) {""")
       if (main_thread) (*it)->refs = 0;
     }
     if (!main_thread || exe_attached)
-      NotifyTls(*t, p.img, p.game.exe_name.c_str(), reason, reserved);
+      NotifyTls(*t, p.img, p.game.exe_name.c_str(), reason);
     if (main_thread) attached.clear();
     ClearThreadTls(*t);
     std::fprintf(stderr, "PL_THREAD exit %u %u\\n", t->tid, r);

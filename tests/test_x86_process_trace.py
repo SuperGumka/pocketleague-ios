@@ -16,7 +16,7 @@ def example_trace():
         reserved = int(reason < 2)
         for module, base in (("fixture.dll", 0x180000000), ("fixture.exe", 0x140000000)):
             for callback in IMAGES[module]["tls_callback_rvas"]:
-                rows.append(f"PL_TLS {module} {reason} {thread} {base:x} {base + callback:x} {reserved:x}")
+                rows.append(f"PL_TLS {module} {reason} {thread} {base:x} {base + callback:x} 0")
             if module == "fixture.dll":
                 rows.append(f"PL_DLL {module} {reason} {thread} {base:x} {base + 0x1230:x} {reserved:x}")
     return "\n".join([*rows, "PL_THREAD enter 260 140001020 14", "PL_RESULT 0"])
@@ -33,6 +33,7 @@ class ProcessTraceTests(unittest.TestCase):
             trace.replace("180000000 180001460", "140000000 180001460", 1),
             "\n".join(reversed(trace.splitlines())),
             trace.replace(" 260 ", " 256 "),
+            trace.replace("180001460 0", "180001460 1", 1),
         ):
             with self.subTest(trace=changed), self.assertRaises(ValueError):
                 verify_trace(changed, IMAGES)

@@ -49,6 +49,25 @@ def build_fixtures(out):
     return leaf, app, dll
 
 
+def trace_windows_fixture(out, exe, dll, images):
+    from scripts.check_x86_process import verify_trace
+
+    tracer = out / "windows-trace.exe"
+    build_artifact(tracer, [FIXTURES / "windows_trace.cpp"], [
+        *ZIG, "c++", "-target", "x86_64-windows-gnu", "-O2", "-municode",
+        FIXTURES / "windows_trace.cpp", "-o", "{output}",
+    ])
+    exe_info, dll_info = images[exe.name], images[dll.name]
+    addresses = [*exe_info["tls_callback_rvas"], *dll_info["tls_callback_rvas"], dll_info["entry_rva"]]
+    trace = subprocess.run([str(tracer), str(exe), *(f"{rva:x}" for rva in addresses)], cwd=out,
+                           capture_output=True, text=True, timeout=30)
+    (out / "windows-process.trace").write_text(trace.stderr, encoding="utf-8")
+    trace.check_returncode()
+    if json.loads(trace.stdout) != EXPECTED:
+        raise ValueError("the traced process result differs from the native Windows oracle")
+    return len(verify_trace(trace.stderr, images, require_worker=False))
+
+
 def describe(path):
     raw = path.read_bytes()
     image = Image(raw)
@@ -278,6 +297,7 @@ def main():
         if native_leaf.returncode != 42:
             raise ValueError(f"native PE leaf returned {native_leaf.returncode}, expected 42")
         result["windows_leaf_exit"] = native_leaf.returncode
+        result["windows_loader_events"] = trace_windows_fixture(out, exe, dll, result["images"])
     # Use a new directory each time so stale generated sources cannot pass validation.
     run = Path(tempfile.mkdtemp(prefix="lift-", dir=out))
     generated = emit(args.backend, leaf, run / "leaf", args.lifter, args.source)
