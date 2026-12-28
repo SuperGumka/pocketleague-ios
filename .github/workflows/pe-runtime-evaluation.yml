@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       apple_runner:
-        description: GitHub-hosted Apple ARM64 runner
+        description: GitHub-hosted macOS runner
         type: choice
-        options: [macos-26, macos-15]
+        options: [macos-26, macos-15, macos-15-intel]
         default: macos-26
   push:
     paths:
@@ -98,7 +98,7 @@ jobs:
               -isysroot "$sdk" -std=c++20 -I "$source" -O2 -c "$source/runtime/$file" \
               -o "out/runtime-eval/overlay-objects/${file##*/}.o"
           done
-      - name: Link and run the complete process on Apple ARM64
+      - name: Link and run the complete compact process on macOS
         if: runner.os == 'macOS'
         run: |
           generated="$(find "$PWD/out/runtime-eval" -path '*/full/table.cpp' -print -quit)"
