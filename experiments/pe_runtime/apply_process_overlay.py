@@ -5,6 +5,7 @@ from pathlib import Path
 import subprocess
 
 from scripts.evaluate_pe_runtime import UPSTREAM
+from experiments.pe_runtime.restart_overlay import apply_restart
 
 
 def apply(source):
@@ -423,6 +424,7 @@ HLE64("ucrtbase.dll", puts, kCdecl) {
 }
 
 HLE64("ucrtbase.dll", fopen, kCdecl)''')
+    apply_restart(replace)
     cmake = source / "CMakeLists.txt"
     text = cmake.read_text(encoding="utf-8")
     coremath = "include(cmake/coremath.cmake)  # defines target `coremath`"

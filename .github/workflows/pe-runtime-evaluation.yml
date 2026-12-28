@@ -174,7 +174,7 @@ jobs:
       - name: Execute the original EXE and DLL through the linked table
         run: |
           python -m scripts.check_x86_process --runner out/process-host/pocket_process_core_runner \
-            --reference out/windows-reference --compact --out out/process-trace
+            --reference out/windows-reference --compact --restart-stress --out out/process-trace
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         if: always()
         with:

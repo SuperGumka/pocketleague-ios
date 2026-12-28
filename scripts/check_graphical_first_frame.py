@@ -41,6 +41,61 @@ def compare_pixel(observed, expected, tolerance):
                                               for left, right in zip(observed[1:], expected[1:]))
 
 
+def require_cleanup(report):
+    cleanup = report["cleanup"]
+    if cleanup.get("workers_quiescent") is not True or cleanup.get("arena_released") is not True:
+        raise ValueError("guest workers or arena were not reclaimed")
+    reserved = count(cleanup, "guest_reserved_bytes")
+    if (reserved <= 0 or count(cleanup, "guest_guard_bytes") != reserved or
+            not 0 < count(cleanup, "guest_committed_at_shutdown_bytes") <= reserved):
+        raise ValueError("invalid guest memory accounting")
+    if count(cleanup, "closed_win32_files") or count(cleanup, "closed_crt_streams"):
+        raise ValueError("guest exited with an open file")
+
+
+def validate_integration(report):
+    mode = report["mode"]
+    require_cleanup(report)
+    if mode == "interactive":
+        observed = report["input"]
+        audio = report["audio"]
+        guest = report["guest_result"]
+        if (count(guest, "camera_updates") == 0 or count(guest, "controller_connections") == 0 or
+                count(observed, "changed_packets") == 0 or count(guest, "guest_audio_requests") == 0 or
+                not 0 < count(audio, "completed") <= count(audio, "started") <= count(audio, "submitted") or
+                count(audio, "errors")):
+            raise ValueError("missing guest camera input or completed guest-triggered playback")
+    elif mode == "benchmark":
+        seconds = count(report, "requested_seconds")
+        if (seconds not in (10, 60, 300, 1200) or count(report, "target_fps") not in (0, 30, 60) or
+                report["elapsed_ms"] < seconds * 1000 or report.get("stop_reason") != "completed"):
+            raise ValueError("benchmark stopped before its configured duration")
+        intervals = report["display_intervals"]
+        if not 0 < count(intervals, "samples") < count(report, "displayed_frames"):
+            raise ValueError("missing display interval measurements")
+        for key in ("median_ms", "p95_ms", "p99_ms", "one_percent_low_fps"):
+            value = intervals.get(key)
+            if type(value) not in (int, float) or not math.isfinite(value) or value <= 0:
+                raise ValueError(f"invalid display interval statistic {key}")
+    elif mode == "stress":
+        runs = count(report, "requested_runs")
+        iterations = report["iterations"]
+        if runs not in (10, 100) or count(report, "successful_runs") != runs or len(iterations) != runs:
+            raise ValueError("insufficient successful in-app restarts")
+        for index, iteration in enumerate(iterations, 1):
+            require_cleanup(iteration)
+            if (count(iteration, "iteration") != index or iteration.get("passed") is not True or
+                    count(iteration, "draws") != 24 or count(iteration, "accepted_presents") != 12 or
+                    count(iteration, "exit_status") or count(iteration, "forced_interface_releases")):
+                raise ValueError(f"invalid reference restart {index}")
+    else:
+        previous = report["previous_lifecycle_run"]
+        require_cleanup(previous)
+        events = {item["event"] for item in previous["events"]}
+        if previous.get("stop_reason") != "inactive" or not {"background", "foreground", "active", "guest_finished"} <= events:
+            raise ValueError("missing background, foreground or prior guest shutdown evidence")
+
+
 def validate(report, manifest, reference):
     if count(report, "schema_version") != 1 or report.get("sha256") != reference["sha256"]:
         raise ValueError("report schema or fixture identity mismatch")
@@ -63,7 +118,10 @@ def validate(report, manifest, reference):
             report.get("runtime_errors") != [] or report.get("last_hresult") != "00000000" or
             count(report, "forced_interface_releases") or count(report, "released_interfaces") == 0):
         raise ValueError("guest rendering or cleanup failed")
-    if (count(report, "width"), count(report, "height")) != (640, 360) or count(report, "created_shaders") != 2:
+    mode = report.get("mode")
+    width, height = count(report, "width"), count(report, "height")
+    allowed_widths = (640, 960, 1280, 1920) if mode == "benchmark" else (640,)
+    if width not in allowed_widths or height != width * 9 // 16 or count(report, "created_shaders") != 2:
         raise ValueError("unexpected scene dimensions or shader count")
     if count(report, "created_resources") < 10:
         raise ValueError("scene resources were not created")
@@ -79,19 +137,22 @@ def validate(report, manifest, reference):
             count(guest, "present_occluded") or count(guest, "worker_exit") != 0 or
             guest.get("asset_checksum") != windows.get("asset_checksum")):
         raise ValueError("guest and bridge counts or asset results differ")
-    if not 0 < count(report, "displayed_frames") <= frames or report.get("first_failing_gate") is not None:
+    display_limit = frames * count(report, "requested_runs") if mode == "stress" else frames
+    if not 0 < count(report, "displayed_frames") <= display_limit or report.get("first_failing_gate") is not None:
         raise ValueError("missing real Metal display callback evidence")
     for name in ("elapsed_ms", "first_display_callback_ms", "first_accepted_present_ms", "shader_creation_ms"):
         value = report.get(name)
         if type(value) not in (int, float) or not math.isfinite(value) or value < 0:
             raise ValueError(f"invalid timing for {name}")
-    if report.get("mode") == "reference":
+    if mode == "reference":
         if frames != windows["frames"] or frames != 12 or draws != windows["draws"] or guest.get("camera_moved") is not True:
             raise ValueError("reference frame, draw or camera state mismatch")
         for key, tolerance in (("background_bgra", 4), ("scene_pixel_bgra", 16)):
             if not compare_pixel(guest.get(key), windows.get(key), tolerance):
                 raise ValueError(f"{key} differs from Windows WARP by more than {tolerance} per color channel")
-    elif report.get("mode") != "smoke" or frames < 12 or report["elapsed_ms"] < 10_000:
+    elif mode in {"interactive", "benchmark", "stress", "lifecycle"}:
+        validate_integration(report)
+    elif mode != "smoke" or frames < 12 or report["elapsed_ms"] < 10_000:
         raise ValueError("continuous scene did not sustain the 10-second run")
 
 
@@ -110,6 +171,7 @@ def main():
     evidence = parser.add_mutually_exclusive_group(required=True)
     evidence.add_argument("--visual", type=Path)
     evidence.add_argument("--report-only", action="store_true")
+    parser.add_argument("--audio-evidence", type=Path, help="recording of guest-triggered sound for interactive visual review")
     parser.add_argument("report", type=Path)
     args = parser.parse_args()
     try:
@@ -118,11 +180,17 @@ def main():
         validate(report, manifest, reference)
         if args.visual:
             check_visual(args.visual)
+            if report["mode"] == "interactive":
+                if not args.audio_evidence:
+                    raise ValueError("supply the recording containing guest-triggered audio with --audio-evidence")
+                check_visual(args.audio_evidence)
     except (ValueError, KeyError, TypeError, AttributeError, OSError, zipfile.BadZipFile, plistlib.InvalidFileException) as exc:
         parser.exit(1, f"Graphical PE report failed: {exc}\n")
     print(f"Run {report['run_id']} telemetry passed with {report['draws']} draws and {report['displayed_frames']} Metal display callbacks.")
     if args.visual:
         print("Verify the run ID and the textured two-cube scene in the supplied image or recording.")
+        if report["mode"] == "interactive":
+            print("Review the recording for audible playback triggered by the guest and controller-driven movement.")
     else:
         print("Physical visual evidence is still required.")
 

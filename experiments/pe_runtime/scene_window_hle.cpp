@@ -265,3 +265,9 @@ HLE64("d3d11.dll", D3D11CreateDeviceAndSwapChain, 12) {
 }
 
 }  // namespace recomp::hle
+
+#if defined(POCKET_SCENE_DXMT)
+namespace recomp {
+void ResetSceneWindow() { hle::window = {}; }
+}
+#endif

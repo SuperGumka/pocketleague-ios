@@ -100,6 +100,7 @@ def main():
     parser.add_argument("--reference", required=True, type=Path)
     parser.add_argument("--out", type=Path)
     parser.add_argument("--compact", action="store_true", help="require the compact arena and rebased modules")
+    parser.add_argument("--restart-stress", action="store_true", help="exercise 100 runs in one host process")
     args = parser.parse_args()
     reference = json.loads((args.reference / "evaluation.json").read_text())
     expected = reference["windows_oracle"]
@@ -138,6 +139,27 @@ def main():
         elif "PL_THREAD enter " in proc.stderr:
             raise ValueError(f"{mode}: a worker ran despite the controlled failure")
     print("Complete host process, lifecycle, result 94, and controlled failures passed")
+    if not args.restart_stress:
+        return
+    result = subprocess.run([args.runner.resolve(), (args.reference / "fixture.exe").resolve(), "restart-stress"],
+                            text=True, capture_output=True, timeout=120)
+    (args.out / "restart-stress.trace").write_text(result.stderr, encoding="utf-8")
+    (args.out / "restart-stress.stdout").write_text(result.stdout, encoding="utf-8")
+    runs = result.stderr.split("PL_RESTART begin ")[1:]
+    if result.returncode or len(runs) != 100:
+        raise ValueError(f"restart stress failed after {len(runs)} starts (exit {result.returncode})")
+    for index, trace in enumerate(runs):
+        status = (0, 1114, 0, 3)[index % 4]
+        if f"PL_RESULT {status}" not in trace.splitlines() or "PL_RESTART reclaimed " not in trace:
+            raise ValueError(f"restart {index + 1} did not finish and reclaim its arena")
+        if status == 0 and verify_trace(trace, reference["images"]) != native_lifecycle:
+            raise ValueError(f"restart {index + 1} changed the loader lifecycle")
+        if status and ("PL_THREAD enter " in trace or (status == 1114 and "PL_ENTRY " in trace)):
+            raise ValueError(f"restart {index + 1} changed the controlled failure path")
+    records = [json.loads(line) for line in result.stdout.splitlines() if line.startswith("{")]
+    if records != [expected] * 50:
+        raise ValueError("a repeated PE result differed from the Windows oracle")
+    print("100 launches in one host process passed, including 50 controlled failure runs")
 
 
 if __name__ == "__main__":

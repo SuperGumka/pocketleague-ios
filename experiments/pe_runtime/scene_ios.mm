@@ -22,7 +22,7 @@ namespace {
 
 constexpr unsigned scene_width = 640, scene_height = 360;
 
-struct RenderOptions { unsigned width = scene_width, seconds = 10, fps = 60; };
+struct RenderOptions { unsigned width = scene_width, seconds = 10, fps = 60, repetitions = 10; };
 
 NSString* digest(NSData* data) {
     if (!data || data.length > UINT32_MAX) return @"";
@@ -97,8 +97,13 @@ NSDictionary* run(NSString* mode, RenderOptions options, PocketPresentationLayer
     config.exe_name = "fixture.exe";
     config.exe_base = recomp::kPocketExeBase;
     config.static_startup = true;
-    // The pinned runtime retains the config until app exit. Keep its sink valid.
+    config.restartable = true;
+    // Keep the sink valid if quiescence fails. Reclaim successful runs before reusing it.
     static Trace output;
+    {
+        std::lock_guard lock(output.guard);
+        output.text.clear();
+    }
     config.process_output = record;
     config.output_context = &output;
     std::string arguments;
@@ -122,8 +127,23 @@ NSDictionary* run(NSString* mode, RenderOptions options, PocketPresentationLayer
     } catch (const std::exception& error) {
         report[@"error"] = [NSString stringWithUTF8String:error.what()];
     }
-    recomp::FinishSceneSurface();
-    recomp::SceneFinishPeripherals();
+    const bool quiescent = recomp::WaitForProcessWorkers(2000);
+    recomp::ProcessCleanup cleanup;
+    if (quiescent) {
+        recomp::FinishSceneSurface();
+        recomp::SceneFinishPeripherals();
+        recomp::ResetSceneWindow();
+        cleanup = recomp::ReclaimProcess();
+    }
+    if (!cleanup.released) report[@"error"] = @"Guest process could not be reclaimed";
+    report[@"cleanup"] = @{
+        @"workers_quiescent": @(quiescent), @"arena_released": @(cleanup.released),
+        @"guest_reserved_bytes": @(cleanup.reserved_bytes), @"guest_guard_bytes": @(cleanup.guard_bytes),
+        @"guest_committed_at_shutdown_bytes": @(cleanup.committed_bytes),
+        @"retired_thread_records": @(cleanup.retired_threads), @"released_modules": @(cleanup.retired_modules),
+        @"released_handles": @(cleanup.handles), @"closed_win32_files": @(cleanup.files),
+        @"closed_crt_streams": @(cleanup.streams), @"cleared_dispatch_slots": @(cleanup.thunks)
+    };
     const auto input = recomp::SceneInputSnapshot();
     const auto sound = recomp::SceneAudioSnapshot();
     report[@"input"] = @{
@@ -185,7 +205,7 @@ NSDictionary* run(NSString* mode, RenderOptions options, PocketPresentationLayer
     report[@"shader_creation_ms"] = @(stats.shader_us.load() * 0.001);
     if (stats.first_present_us) report[@"first_accepted_present_ms"] = @(stats.first_present_us.load() * 0.001);
     if (result) report[@"guest_result"] = result;
-    if (status == 0 && result && stats.bound && stats.device_created && stats.shaders == 2 &&
+    if (cleanup.released && status == 0 && result && stats.bound && stats.device_created && stats.shaders == 2 &&
              stats.draws && stats.presents && stats.forced_releases == 0 &&
              ![trace containsString:@"PL_ERROR "]) report[@"status"] = @"guest_completed";
     else if (stats.stop.load()) report[@"status"] = @"stopped";
@@ -218,6 +238,7 @@ NSDictionary* run(NSString* mode, RenderOptions options, PocketPresentationLayer
 @property(nonatomic, strong) UIButton* runInteractive;
 @property(nonatomic, strong) UIButton* runBenchmark;
 @property(nonatomic, strong) UIButton* runLifecycle;
+@property(nonatomic, strong) UIButton* runStress;
 @property(nonatomic, strong) UIButton* settings;
 @property(nonatomic, strong) UIButton* stop;
 @property(nonatomic, strong) UIButton* reportButton;
@@ -227,6 +248,7 @@ NSDictionary* run(NSString* mode, RenderOptions options, PocketPresentationLayer
 @property(nonatomic, strong) PocketScenePeripherals* peripherals;
 @property(nonatomic, copy) NSString* stopReason;
 @property(nonatomic, strong) NSMutableArray<NSDictionary*>* lifecycleEvents;
+@property(nonatomic, strong) NSDictionary* previousLifecycle;
 - (void)runMode:(NSString*)mode options:(RenderOptions)options;
 @end
 
@@ -266,27 +288,17 @@ static void* worker(void* raw) {
     layer.framebufferOnly = NO;
     layer.drawableSize = CGSizeMake(scene_width, scene_height);
     self.surface = layer;
-    __weak PocketGraphicalScene* weakSelf = self;
-    layer.presented = ^(CFTimeInterval time) {
-        PocketGraphicalScene* owner = weakSelf;
-        if (!owner || time <= 0) return;
-        if (!owner->_displayed++) owner->_firstDisplay = NSProcessInfo.processInfo.systemUptime - owner->_started;
-        if (owner->_lastPresentation && time > owner->_lastPresentation && owner->_intervals.size() < 144000)
-            owner->_intervals.push_back((time - owner->_lastPresentation) * 1000);
-        owner->_lastPresentation = time;
-        if (!owner.stop.enabled) [owner refresh];
-    };
-
     self.statusLabel = [UILabel new];
     self.statusLabel.numberOfLines = 0;
     self.statusLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleBody];
-    self.statusLabel.text = @"Choose one diagnostic per launch.";
+    self.statusLabel.text = @"Choose a diagnostic.";
     self.runReference = [self button:@"Run 12-frame reference" action:@selector(startReference)];
     self.runSmoke = [self button:@"Run 10-second scene" action:@selector(startSmoke)];
     self.runInteractive = [self button:@"Interactive · controller + audio" action:@selector(startInteractive)];
     self.runBenchmark = [self button:@"Run performance benchmark" action:@selector(startBenchmark)];
     self.runLifecycle = [self button:@"Run lifecycle recovery" action:@selector(startLifecycle)];
-    self.settings = [self button:@"Benchmark settings" action:nullptr];
+    self.runStress = [self button:@"Run restart stress test" action:@selector(startStress)];
+    self.settings = [self button:@"Benchmark and stress settings" action:nullptr];
     self.settings.showsMenuAsPrimaryAction = YES;
     [self updateSettings];
     self.stop = [self button:@"Stop" action:@selector(stopRun)];
@@ -294,17 +306,26 @@ static void* worker(void* raw) {
     self.stop.enabled = self.reportButton.enabled = NO;
     UIStackView* panel = [[UIStackView alloc] initWithArrangedSubviews:@[
         canvas, self.statusLabel, self.runReference, self.runSmoke, self.runInteractive, self.runLifecycle,
-        self.settings, self.runBenchmark, self.stop, self.reportButton
+        self.settings, self.runBenchmark, self.runStress, self.stop, self.reportButton
     ]];
     panel.axis = UILayoutConstraintAxisVertical;
-    panel.spacing = 12;
+    panel.spacing = 8;
     panel.translatesAutoresizingMaskIntoConstraints = NO;
-    [controller.view addSubview:panel];
+    UIScrollView* scroll = [UIScrollView new];
+    scroll.translatesAutoresizingMaskIntoConstraints = NO;
+    [controller.view addSubview:scroll];
+    [scroll addSubview:panel];
     UILayoutGuide* guide = controller.view.safeAreaLayoutGuide;
     [NSLayoutConstraint activateConstraints:@[
-        [panel.leadingAnchor constraintEqualToAnchor:guide.leadingAnchor constant:20],
-        [panel.trailingAnchor constraintEqualToAnchor:guide.trailingAnchor constant:-20],
-        [panel.topAnchor constraintEqualToAnchor:guide.topAnchor constant:12],
+        [scroll.leadingAnchor constraintEqualToAnchor:guide.leadingAnchor],
+        [scroll.trailingAnchor constraintEqualToAnchor:guide.trailingAnchor],
+        [scroll.topAnchor constraintEqualToAnchor:guide.topAnchor],
+        [scroll.bottomAnchor constraintEqualToAnchor:guide.bottomAnchor],
+        [panel.leadingAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.leadingAnchor constant:20],
+        [panel.trailingAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.trailingAnchor constant:-20],
+        [panel.topAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.topAnchor constant:12],
+        [panel.bottomAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.bottomAnchor constant:-12],
+        [panel.widthAnchor constraintEqualToAnchor:scroll.frameLayoutGuide.widthAnchor constant:-40],
     ]];
     self.window = [[UIWindow alloc] initWithWindowScene:(UIWindowScene*)scene];
     self.window.rootViewController = controller;
@@ -318,6 +339,7 @@ static void* worker(void* raw) {
 - (void)startInteractive { [self start:@"interactive"]; }
 - (void)startBenchmark { [self start:@"benchmark"]; }
 - (void)startLifecycle { [self start:@"lifecycle"]; }
+- (void)startStress { [self start:@"stress"]; }
 - (void)stopRun { [self requestStop:@"user"]; }
 - (void)memoryWarning:(NSNotification*)notice { [self requestStop:@"memory_warning"]; }
 - (void)recordLifecycle:(NSString*)event {
@@ -338,46 +360,72 @@ static void* worker(void* raw) {
 - (void)updateSettings {
     __weak PocketGraphicalScene* weakSelf = self;
     NSMutableArray* groups = [NSMutableArray new];
-    for (unsigned group = 0; group != 3; ++group) {
+    for (unsigned group = 0; group != 4; ++group) {
         NSMutableArray* items = [NSMutableArray new];
-        NSArray<NSNumber*>* choices = @[@[@640, @960, @1280, @1920], @[@10, @60, @300, @1200], @[@30, @60, @0]][group];
-        const unsigned selected = group == 0 ? _options.width : group == 1 ? _options.seconds : _options.fps;
+        NSArray<NSNumber*>* choices = @[@[@640, @960, @1280, @1920], @[@10, @60, @300, @1200], @[@30, @60, @0], @[@10, @100]][group];
+        const unsigned selected = group == 0 ? _options.width : group == 1 ? _options.seconds : group == 2 ? _options.fps : _options.repetitions;
         for (NSNumber* item in choices) {
             const unsigned value = item.unsignedIntValue;
             NSString* title = group == 0 ? [NSString stringWithFormat:@"%u × %u", value, value * 9 / 16] :
-                group == 1 ? [NSString stringWithFormat:@"%u s", value] : value ? [NSString stringWithFormat:@"%u FPS", value] : @"Uncapped";
+                group == 1 ? [NSString stringWithFormat:@"%u s", value] : group == 3 ? [NSString stringWithFormat:@"%u runs", value] :
+                value ? [NSString stringWithFormat:@"%u FPS", value] : @"Uncapped";
             UIAction* action = [UIAction actionWithTitle:title image:nil identifier:nil handler:^(UIAction* unused) {
                 PocketGraphicalScene* owner = weakSelf;
                 if (!owner) return;
                 if (group == 0) owner->_options.width = value;
                 else if (group == 1) owner->_options.seconds = value;
-                else owner->_options.fps = value;
+                else if (group == 2) owner->_options.fps = value;
+                else owner->_options.repetitions = value;
                 [owner updateSettings];
             }];
             action.state = value == selected ? UIMenuElementStateOn : UIMenuElementStateOff;
             [items addObject:action];
         }
-        [groups addObject:[UIMenu menuWithTitle:@[@"Resolution", @"Duration", @"Frame target"][group] children:items]];
+        [groups addObject:[UIMenu menuWithTitle:@[@"Resolution", @"Duration", @"Frame target", @"Stress repetitions"][group] children:items]];
     }
     self.settings.menu = [UIMenu menuWithTitle:@"Benchmark settings" children:groups];
 }
 
 - (void)start:(NSString*)mode {
     self.runReference.enabled = self.runSmoke.enabled = self.runInteractive.enabled = self.runBenchmark.enabled =
-        self.runLifecycle.enabled = self.settings.enabled = NO;
+        self.runLifecycle.enabled = self.runStress.enabled = self.settings.enabled = NO;
+    self.previousLifecycle = [self.result[@"mode"] isEqual:@"lifecycle"] ? @{
+        @"run_id": self.runID, @"events": [self.lifecycleEvents copy],
+        @"stop_reason": self.stopReason ?: @"completed", @"cleanup": self.result[@"cleanup"] ?: NSNull.null
+    } : nil;
+    self.result = nil;
+    self.stopReason = nil;
+    self.reportButton.enabled = NO;
+    _stats.stop = false;
+    _stats.reset_counters();
+    _displayed = 0;
+    _lastPresentation = _firstDisplay = 0;
+    _intervals.clear();
+    _peak = 0;
     self.stop.enabled = YES;
     self.runID = [[NSUUID.UUID.UUIDString substringToIndex:8] uppercaseString];
     _started = NSProcessInfo.processInfo.systemUptime;
     self.lifecycleEvents = [NSMutableArray new];
     [self recordLifecycle:@"start"];
-    const RenderOptions options = [mode isEqualToString:@"benchmark"] ? _options : RenderOptions{};
+    RenderOptions options = [mode isEqualToString:@"benchmark"] ? _options : RenderOptions{};
+    options.repetitions = _options.repetitions;
     self.surface.drawableSize = CGSizeMake(options.width, options.width * 9 / 16);
     if ([mode isEqualToString:@"interactive"] || [mode isEqualToString:@"lifecycle"]) {
         self.peripherals = [PocketScenePeripherals new];
         [self.peripherals begin];
     }
-    [self refresh];
     __weak PocketGraphicalScene* weakSelf = self;
+    NSString* runID = self.runID;
+    self.surface.presented = ^(CFTimeInterval time) {
+        PocketGraphicalScene* owner = weakSelf;
+        if (!owner || ![owner.runID isEqualToString:runID] || time <= 0) return;
+        if (!owner->_displayed++) owner->_firstDisplay = NSProcessInfo.processInfo.systemUptime - owner->_started;
+        if (owner->_lastPresentation && time > owner->_lastPresentation && owner->_intervals.size() < 144000)
+            owner->_intervals.push_back((time - owner->_lastPresentation) * 1000);
+        owner->_lastPresentation = time;
+        if (!owner.stop.enabled) [owner refresh];
+    };
+    [self refresh];
     self.timer = [NSTimer scheduledTimerWithTimeInterval:0.1 repeats:YES block:^(NSTimer* unused) {
         [weakSelf refresh];
     }];
@@ -399,7 +447,34 @@ static void* worker(void* raw) {
 }
 
 - (void)runMode:(NSString*)mode options:(RenderOptions)options {
-    NSDictionary* result = run(mode, options, self.surface, _stats, self.peripherals);
+    NSDictionary* result = nil;
+    if ([mode isEqualToString:@"stress"]) {
+        NSMutableArray<NSDictionary*>* runs = [NSMutableArray new];
+        unsigned successes = 0;
+        for (unsigned i = 0; i < options.repetitions; ++i) {
+            if (i && _stats.stop.load()) break;
+            @autoreleasepool {
+                _stats.reset_counters();
+                const uint64_t before = footprint();
+                result = run(@"reference", options, self.surface, _stats, nil);
+                const bool passed = [result[@"status"] isEqual:@"guest_completed"];
+                [runs addObject:@{@"iteration": @(i + 1), @"passed": @(passed),
+                    @"cleanup": result[@"cleanup"] ?: NSNull.null, @"exit_status": result[@"exit_status"] ?: NSNull.null,
+                    @"footprint_before_bytes": @(before), @"footprint_after_bytes": @(footprint()),
+                    @"draws": @(_stats.draws.load()), @"accepted_presents": @(_stats.presents.load()),
+                    @"forced_interface_releases": @(_stats.forced_releases.load()), @"elapsed_ms": result[@"elapsed_ms"] ?: NSNull.null}];
+                if (!passed) break;
+                ++successes;
+            }
+        }
+        NSMutableDictionary* summary = [result mutableCopy];
+        summary[@"mode"] = @"stress";
+        summary[@"requested_runs"] = @(options.repetitions);
+        summary[@"successful_runs"] = @(successes);
+        summary[@"iterations"] = runs;
+        summary[@"status"] = successes == options.repetitions ? @"guest_completed" : _stats.stop ? @"stopped" : @"failed";
+        result = summary;
+    } else result = run(mode, options, self.surface, _stats, self.peripherals);
     dispatch_async(dispatch_get_main_queue(), ^{ [self finished:result]; });
 }
 
@@ -407,9 +482,12 @@ static void* worker(void* raw) {
     self.result = result;
     [self recordLifecycle:@"guest_finished"];
     [self.peripherals end];
-    self.peripherals = nil;
+    if ([result[@"cleanup"][@"arena_released"] boolValue]) self.peripherals = nil;
     self.stop.enabled = NO;
     self.reportButton.enabled = result[@"schema_version"] != nil;
+    const BOOL restart = [result[@"cleanup"][@"arena_released"] boolValue] || !result[@"schema_version"];
+    self.runReference.enabled = self.runSmoke.enabled = self.runInteractive.enabled = self.runBenchmark.enabled =
+        self.runLifecycle.enabled = self.runStress.enabled = self.settings.enabled = restart;
     [self.timer invalidate];
     self.timer = nil;
     [self refresh];
@@ -437,6 +515,7 @@ static void* worker(void* raw) {
     report[@"available_process_bytes"] = @(os_proc_available_memory());
     report[@"thermal_state"] = @(NSProcessInfo.processInfo.thermalState);
     report[@"lifecycle_events"] = self.lifecycleEvents;
+    if (self.previousLifecycle && [report[@"mode"] isEqual:@"lifecycle"]) report[@"previous_lifecycle_run"] = self.previousLifecycle;
     report[@"stop_reason"] = self.stopReason ?: @"completed";
     auto sorted = _intervals;
     std::sort(sorted.begin(), sorted.end());
@@ -448,7 +527,8 @@ static void* worker(void* raw) {
             @"p95_ms": @(percentile(.95)), @"p99_ms": @(percentile(.99)), @"one_percent_low_fps": @(1000 / tail)};
     }
     NSDictionary* names = @{@"interactive": @"pocket-full-graphical-interactive-report.json",
-        @"benchmark": @"pocket-a15-performance-report.json", @"lifecycle": @"pocket-graphical-lifecycle-report.json"};
+        @"benchmark": @"pocket-a15-performance-report.json", @"lifecycle": @"pocket-graphical-lifecycle-report.json",
+        @"stress": @"pocket-graphical-restart-stress-report.json"};
     NSString* file = names[report[@"mode"]] ?: @"pocket-full-graphical-pe-first-frame-report.json";
     NSURL* url = [NSURL fileURLWithPath:[NSTemporaryDirectory()
         stringByAppendingPathComponent:file]];
