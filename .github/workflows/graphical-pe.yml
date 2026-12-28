@@ -2,6 +2,12 @@ name: PocketLeague graphical PE reference
 
 on:
   workflow_dispatch:
+    inputs:
+      apple_runner:
+        description: GitHub-hosted macOS runner
+        type: choice
+        options: [macos-26, macos-15, macos-15-intel]
+        default: macos-26
   push:
     paths:
       - '.github/workflows/graphical-pe.yml'
@@ -9,6 +15,11 @@ on:
       - 'experiments/pe_runtime/scene.hlsl'
       - 'experiments/pe_runtime/scene_runner.cpp'
       - 'experiments/pe_runtime/scene_window_hle.cpp'
+      - 'experiments/pe_runtime/scene_dxmt*'
+      - 'experiments/pe_runtime/scene_ios.mm'
+      - 'PocketGraphics/dxmt_probe.*'
+      - 'PocketLauncher/metal_surface.*'
+      - 'scripts/build_x86_scene_ios.sh'
       - 'experiments/pe_runtime/apply_process_overlay.py'
       - 'experiments/pe_runtime/process_core/**'
       - 'scripts/evaluate_graphical_pe.py'
@@ -91,3 +102,81 @@ jobs:
             out/scene-offline/generated/lift_report.txt
             out/scene-execution/
           if-no-files-found: ignore
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        if: matrix.runner == 'ubuntu-24.04'
+        with:
+          name: PocketLeague-graphical-AOT-source
+          path: |
+            out/scene-offline/generated/*.cpp
+            out/scene-offline/generated/compact_layout.h
+          if-no-files-found: error
+  iphone-scene:
+    needs: linked-scene
+    runs-on: ${{ inputs.apple_runner || 'macos-26' }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: Awis13/x86recomp
+          ref: 1c90fe3a5dad37d0cca551fc9c8ab66a106ede1e
+          path: out/x86recomp-source
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12.10'
+      - name: Select Xcode 27.3 when available
+        run: |
+          if [[ -d /Applications/Xcode_27.3.app/Contents/Developer ]]; then
+            echo 'DEVELOPER_DIR=/Applications/Xcode_27.3.app/Contents/Developer' >> "$GITHUB_ENV"
+          fi
+      - run: |
+          python -m pip install --only-binary=:all: -r requirements-build.txt
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: PocketLeague-native-Windows-scene
+          path: out/scene-reference
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: PocketLeague-graphical-AOT-source
+          path: out/scene-generated
+      - name: Fetch DXMT and compile the existing frontend
+        run: bash scripts/build_dxmt_ios.sh frontend
+      - name: Identify Apple SDK for cache
+        id: sdk
+        run: echo "build=$(xcrun --sdk iphoneos --show-sdk-build-version)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684
+        id: metal
+        with:
+          path: out/dxmt-ios/Madeira/app/Madeira/libdxmt_combined.a
+          key: pocket-dxmt-metal-${{ steps.sdk.outputs.build }}-34a2c9c-894091fc
+      - uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684
+        id: llvm
+        with:
+          path: |
+            out/dxmt-ios/Madeira/toolchains/llvm-ios-build
+            out/dxmt-ios/Madeira/toolchains/llvm-project
+          key: pocket-dxmt-llvm15-ios-${{ steps.sdk.outputs.build }}-34a2c9c
+      - name: Prepare LLVM and its bundled license
+        if: steps.llvm.outputs.cache-hit != 'true' || steps.metal.outputs.cache-hit != 'true'
+        run: bash scripts/build_dxmt_ios.sh llvm
+      - name: Build native DXMT Metal backend
+        if: steps.metal.outputs.cache-hit != 'true'
+        run: bash scripts/build_dxmt_ios.sh backend
+      - uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684
+        if: steps.metal.outputs.cache-hit != 'true'
+        with:
+          path: out/dxmt-ios/Madeira/app/Madeira/libdxmt_combined.a
+          key: ${{ steps.metal.outputs.cache-primary-key }}
+      - name: Link and package the graphical PE diagnostic
+        run: |
+          python -m experiments.pe_runtime.apply_process_overlay out/x86recomp-source
+          bash scripts/build_x86_scene_ios.sh out/x86recomp-source out/scene-generated \
+            out/scene-reference out/dxmt-ios out/scene-iphone
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: PocketLeague-Graphical-PE-IPA
+          path: out/scene-iphone/PocketLeague-Graphical-PE.ipa
+          if-no-files-found: error

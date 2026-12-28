@@ -115,6 +115,8 @@ struct Uniforms {
 
 int main(int argc, char** argv) {
     const bool reference = argc == 2 && std::strcmp(argv[1], "--reference") == 0;
+    const bool smoke = argc == 2 && std::strcmp(argv[1], "--smoke") == 0;
+    const bool scripted = reference || smoke;
     Assets assets{};
     HANDLE worker = CreateThread(nullptr, 0, load_assets, &assets, 0, nullptr);
     if (!worker) return failure("create asset worker", HRESULT_FROM_WIN32(GetLastError()));
@@ -134,7 +136,7 @@ int main(int argc, char** argv) {
     Window window{CreateWindowExW(0, cls.lpszClassName, L"PocketLeague Scene", WS_OVERLAPPEDWINDOW,
                                   CW_USEDEFAULT, CW_USEDEFAULT, width, height, nullptr, nullptr, instance, nullptr)};
     if (!window.handle) return failure("create window", HRESULT_FROM_WIN32(GetLastError()));
-    if (!reference) ShowWindow(window.handle, SW_SHOW);
+    if (!scripted) ShowWindow(window.handle, SW_SHOW);
 
     DXGI_SWAP_CHAIN_DESC swap_desc{};
     swap_desc.BufferDesc.Width = width;
@@ -239,14 +241,17 @@ int main(int argc, char** argv) {
     context->OMSetBlendState(blend.Get(), nullptr, 0xffffffffu);
 
     Sound audio;
-    const bool audio_ready = !reference && audio.initialize(assets);
+    const bool audio_ready = !scripted && audio.initialize(assets);
+    LARGE_INTEGER start{}, now{}, frequency{};
+    if (smoke && (!QueryPerformanceFrequency(&frequency) || !QueryPerformanceCounter(&start)))
+        return failure("start smoke timer");
     float c = 1, s = 0, camera_x = 0, camera_y = 0;
     unsigned frame = 0, draws = 0, present_ok = 0, occluded = 0;
     DWORD last_buttons = 0;
     unsigned pixel = 0, background = 0;
-    while (reference ? frame < reference_frames : continue_window()) {
+    while (reference ? frame < reference_frames : smoke || continue_window()) {
         XINPUT_STATE input{};
-        const bool available = !reference && XInputGetState(0, &input) == ERROR_SUCCESS;
+        const bool available = !scripted && XInputGetState(0, &input) == ERROR_SUCCESS;
         if (reference && frame >= 6) input.Gamepad.sThumbLX = 14500;
         const DWORD buttons = input.Gamepad.wButtons;
         if (audio_ready && available && (buttons & ~last_buttons & XINPUT_GAMEPAD_A)) audio.play();
@@ -279,11 +284,15 @@ int main(int argc, char** argv) {
             std::memcpy(&background, bytes, 4);
             context->Unmap(staging.Get(), 0);
         }
-        hr = swap->Present(reference ? 0 : 1, 0);
+        hr = swap->Present(1, 0);
         if (hr == S_OK) ++present_ok;
         else if (hr == DXGI_STATUS_OCCLUDED) ++occluded;
         else return failure("present", hr);
         ++frame;
+        if (smoke) {
+            if (!QueryPerformanceCounter(&now)) return failure("read smoke timer");
+            if (now.QuadPart - start.QuadPart >= frequency.QuadPart * 10) break;
+        }
     }
     context->ClearState();
     if (reference && (pixel == background || camera_x <= 0)) return failure("validate scene output");

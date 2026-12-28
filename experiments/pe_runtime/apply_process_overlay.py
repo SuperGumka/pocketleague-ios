@@ -389,6 +389,12 @@ HLE64("ucrtbase.dll", _set_invalid_parameter_handler, kCdecl) {
 #if defined(POCKET_PROCESS_IOS)
 #include <unistd.h>
 #endif""")
+    replace("hle/ucrt_stdio.cpp", '  Stream& st = Must(Arg(c, 1), "fprintf");\n'
+            '  std::string s = Format(GStr(Arg(c, 2)), Args{Arg(c, 4)}, opt & kThreeDigitExponents);',
+            '''  Stream& st = Must(Arg(c, 1), "fprintf");
+  std::string s = Format(GStr(Arg(c, 2)), Args{Arg(c, 4)}, opt & kThreeDigitExponents);
+  if ((st.f == stdout || st.f == stderr) && Game().process_output)
+    Game().process_output(Game().output_context, s.data(), s.size());''')
     replace("hle/ucrt_stdio.cpp", 'HLE64("ucrtbase.dll", fopen, kCdecl)',
             '''HLE64("ucrtbase.dll", tmpfile, kCdecl) {
 #if defined(POCKET_PROCESS_IOS)

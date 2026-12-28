@@ -76,7 +76,7 @@ if [[ -n "$dxmt" ]]; then
     presentation_identity=$("$python" -m scripts.prepare_dxgi)
     plutil -insert PocketDXGIIdentity -string "$presentation_identity" "$app/Info.plist"
     plutil -insert PocketDXMTRevision -string "$(git -C "$dxmt/Madeira/dxmt" rev-parse HEAD)" "$app/Info.plist"
-    launcher_sources+=(PocketLauncher/presentation.m)
+    launcher_sources+=(PocketLauncher/metal_surface.m PocketLauncher/presentation.m)
     mkdir "$app/DXMT-Licenses"
     cp "$dxmt/Madeira/dxmt/"{LICENSE,LICENSE.OLD,LICENSE-MADEIRA.md,LICENSE-BCD.md,COPYING.GPL-3.0,COPYING.LIB} "$app/DXMT-Licenses/"
     cp "$dxmt/Madeira/toolchains/llvm-project/llvm/LICENSE.TXT" "$app/DXMT-Licenses/LLVM-LICENSE.txt"

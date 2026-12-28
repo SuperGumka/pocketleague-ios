@@ -1,6 +1,9 @@
 #include "runtime/hle/hle.h"
 #include "runtime/hle/kernel32_state.h"
 #include "runtime/log.h"
+#if defined(POCKET_SCENE_DXMT)
+#include "scene_dxmt.h"
+#endif
 
 #include <string>
 
@@ -53,6 +56,9 @@ bool destroy(Ctx& c, gaddr handle) {
     }
     CallGuest(c, window.procedure, {handle, wm_destroy, 0, 0});
     CallGuest(c, window.procedure, {handle, wm_nc_destroy, 0, 0});
+#if defined(POCKET_SCENE_DXMT)
+    DetachSceneWindow(handle);
+#endif
     window.handle = 0;
     window.visible = false;
     HeapFreeProcess(handle);
@@ -117,6 +123,14 @@ HLE64("user32.dll", CreateWindowExW, 12) {
         CallGuest(c, window.procedure, {handle.address, wm_nc_destroy, 0, 0});
         return 0;
     }
+#if defined(POCKET_SCENE_DXMT)
+    if (!AttachSceneWindow(handle.address)) {
+        CallGuest(c, window.procedure, {handle.address, wm_destroy, 0, 0});
+        CallGuest(c, window.procedure, {handle.address, wm_nc_destroy, 0, 0});
+        SetLastError(invalid_window);
+        return 0;
+    }
+#endif
     window.handle = handle.address;
     handle.address = 0;
     StaticProcessLog("PL_WINDOW created %llx\n", (unsigned long long)window.handle);
@@ -170,7 +184,11 @@ HLE64("d3d11.dll", D3D11CreateDeviceAndSwapChain, 12) {
         FatalF("graphics scene requested an unsupported D3D11 device or DXGI swap chain");
 
     StaticProcessLog("PL_D3D11 request %u %u %u %u %u\n", width, height, format, buffer_count, driver);
+#if defined(POCKET_SCENE_DXMT)
+    return OpenSceneDevice(hwnd, width, height, swap_out, device_out, context_out);
+#else
     FatalF("d3d11.dll!D3D11CreateDeviceAndSwapChain needs a bound DXMT surface");
+#endif
 }
 
 }  // namespace recomp::hle

@@ -85,6 +85,8 @@ extern "C" {
 #endif
 
 void *PocketDXGICreatePresentation(void *layer, void *metal, unsigned width, unsigned height);
+uint32_t PocketDXGIOpenGuestPresentation(void *session, void **device, void **context, void **swap_chain);
+uint64_t PocketDXGIPresentationMetalBytes(void *session);
 void PocketDXGIPresentationDrain(void *session);
 PocketDXGIPresentationResult PocketDXGIPresentationSnapshot(void *session);
 void PocketDXGIDestroyPresentation(void *session);

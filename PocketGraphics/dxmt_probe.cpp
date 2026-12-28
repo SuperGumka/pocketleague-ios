@@ -81,7 +81,7 @@ struct Presentation {
     dxmt::Com<IDXGISwapChain1> chain;
     dxmt::Com<ID3D11RenderTargetView> target;
 
-    HRESULT initialize() {
+    HRESULT initialize(bool create_probe_target = true) {
         using dxmt::Com;
         result.stage = "bind Metal layer";
         WMT::MetalLayer bound;
@@ -118,6 +118,7 @@ struct Presentation {
         hr = dxmt_device->CreateSwapChain(nullptr, reinterpret_cast<HWND>(layer), &desc, nullptr, &chain);
         if (hr != S_OK || !chain.ptr()) return hr == S_OK ? E_FAIL : hr;
         result.swap_chain_created = 1;
+        if (!create_probe_target) return S_OK;
         result.stage = "get DXGI back buffer";
         Com<ID3D11Texture2D> texture;
         if (FAILED(hr = chain->GetBuffer(0, IID_PPV_ARGS(&texture)))) return hr;
@@ -151,6 +152,24 @@ void *PocketDXGICreatePresentation(void *layer, void *metal, unsigned width, uns
     WMT::Device local;
     local.handle = reinterpret_cast<obj_handle_t>(metal);
     return new Presentation{layer, local, width, height};
+}
+
+uint32_t PocketDXGIOpenGuestPresentation(void *session, void **device, void **context, void **swap_chain) {
+    if (!session || !device || !context || !swap_chain) return E_POINTER;
+    *device = *context = *swap_chain = nullptr;
+    auto &presentation = *static_cast<Presentation *>(session);
+    if (presentation.device.ptr()) return E_INVALIDARG;
+    const HRESULT hr = presentation.initialize(false);
+    presentation.result.hresult = hr;
+    if (FAILED(hr)) return hr;
+    *device = dxmt::ref(presentation.device.ptr());
+    *context = dxmt::ref(presentation.context.ptr());
+    *swap_chain = dxmt::ref(static_cast<IDXGISwapChain *>(presentation.chain.ptr()));
+    return hr;
+}
+
+uint64_t PocketDXGIPresentationMetalBytes(void *session) {
+    return session ? static_cast<Presentation *>(session)->metal.currentAllocatedSize() : 0;
 }
 
 void PocketDXGIPresentationDrain(void *session) {
