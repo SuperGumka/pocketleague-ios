@@ -472,12 +472,22 @@ PocketDXMTResult PocketRunDXMTLoad(void *metal_device, const void *vs_bytes, siz
         return values[std::min(index, values.size() - 1)];
     };
     std::vector<double> cpu_window, wait_window, interval_window;
+    std::vector<double> wake_late_window, resume_window;
+    const auto sample_pacing = [&](PocketDXMTLoadSample &sample) {
+        sample.pacing_wake_samples = wake_late_window.size();
+        sample.pacing_wake_late_p50_ms = percentile(wake_late_window, 0.50);
+        sample.pacing_wake_late_p95_ms = percentile(wake_late_window, 0.95);
+        sample.pacing_resume_samples = resume_window.size();
+        sample.pacing_resume_p50_ms = percentile(resume_window, 0.50);
+        sample.pacing_resume_p95_ms = percentile(resume_window, 0.95);
+    };
     const auto run_start = Clock::now();
     const auto run_end = run_start + std::chrono::seconds(config->duration_seconds);
     const auto frame_budget = std::chrono::duration_cast<Clock::duration>(
         std::chrono::duration<double>(1.0 / config->target_frame_rate));
     auto sample_end = run_start + std::chrono::seconds(config->sample_interval_seconds);
     auto previous_frame_start = run_start;
+    Clock::time_point previous_wake{};
     uint64_t completed_frames = 0;
     uint64_t missed_deadlines = 0;
     result.stage = "running repeated DXMT draw";
@@ -491,6 +501,9 @@ PocketDXMTResult PocketRunDXMTLoad(void *metal_device, const void *vs_bytes, siz
     while (Clock::now() < run_end && !(stop_requested && __atomic_load_n(stop_requested, __ATOMIC_RELAXED))) {
         const auto frame_start = Clock::now();
         if (completed_frames) interval_window.push_back(Milliseconds(frame_start - previous_frame_start).count());
+        if (previous_wake != Clock::time_point{})
+            resume_window.push_back(Milliseconds(frame_start - previous_wake).count());
+        previous_wake = {};
         previous_frame_start = frame_start;
         const auto cpu_start = Clock::now();
         const float clear[4] = {0.0f, 0.0f, 0.25f, 1.0f};
@@ -510,7 +523,12 @@ PocketDXMTResult PocketRunDXMTLoad(void *metal_device, const void *vs_bytes, siz
             result.stage = "DXMT device removed during sustained draw";
             return result;
         }
-        if (frame_done < frame_start + frame_budget) std::this_thread::sleep_until(frame_start + frame_budget);
+        const auto wake_deadline = frame_start + frame_budget;
+        if (frame_done < wake_deadline) {
+            std::this_thread::sleep_until(wake_deadline);
+            previous_wake = Clock::now();
+            wake_late_window.push_back(std::max(0.0, Milliseconds(previous_wake - wake_deadline).count()));
+        }
 
         const auto now = Clock::now();
         if (now >= sample_end || now >= run_end) {
@@ -525,6 +543,7 @@ PocketDXMTResult PocketRunDXMTLoad(void *metal_device, const void *vs_bytes, siz
             sample.frame_interval_p50_ms = percentile(interval_window, 0.50);
             sample.frame_interval_p95_ms = percentile(interval_window, 0.95);
             sample.frame_interval_p99_ms = percentile(interval_window, 0.99);
+            sample_pacing(sample);
             sample.metal_allocation_bytes = gpu.currentAllocatedSize();
             sample.hresult = device->GetDeviceRemovedReason();
             std::strncpy(sample.stage, "running", sizeof(sample.stage) - 1);
@@ -532,6 +551,8 @@ PocketDXMTResult PocketRunDXMTLoad(void *metal_device, const void *vs_bytes, siz
             cpu_window.clear();
             wait_window.clear();
             interval_window.clear();
+            wake_late_window.clear();
+            resume_window.clear();
             sample_end += std::chrono::seconds(config->sample_interval_seconds);
         }
     }
@@ -556,6 +577,7 @@ PocketDXMTResult PocketRunDXMTLoad(void *metal_device, const void *vs_bytes, siz
         sample.frame_interval_p50_ms = percentile(interval_window, 0.50);
         sample.frame_interval_p95_ms = percentile(interval_window, 0.95);
         sample.frame_interval_p99_ms = percentile(interval_window, 0.99);
+        sample_pacing(sample);
         sample.metal_allocation_bytes = result.metal_bytes;
         sample.hresult = result.hresult;
         std::strncpy(sample.stage, "final", sizeof(sample.stage) - 1);

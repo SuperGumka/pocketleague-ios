@@ -59,6 +59,12 @@ typedef struct PocketDXMTLoadSample {
     double frame_interval_p50_ms;
     double frame_interval_p95_ms;
     double frame_interval_p99_ms;
+    uint64_t pacing_wake_samples;
+    double pacing_wake_late_p50_ms;
+    double pacing_wake_late_p95_ms;
+    uint64_t pacing_resume_samples;
+    double pacing_resume_p50_ms;
+    double pacing_resume_p95_ms;
     uint64_t metal_allocation_bytes;
     int32_t hresult;
     char stage[96];

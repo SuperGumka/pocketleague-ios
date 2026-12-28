@@ -161,10 +161,15 @@ def run_lifted(reference, out, runner):
             raise ValueError(f"unclassified graphical runtime failure ({process.returncode})")
         status, blocker = "blocked", error[1]
     verify_missing_texture(reference, runner)
+    device_requests = [line.split()[2:] for line in process.stderr.splitlines()
+                       if line.startswith("PL_D3D11 request ")]
+    if device_requests != [["640", "360", "87", "2", "5"]]:
+        raise ValueError(f"unexpected Win64 D3D11 device request: {device_requests}")
     return {"sha256": expected["sha256"], "status": status, "runtime_error": blocker,
             "original_entry_executed": "PL_ENTRY " in process.stderr,
             "asset_checksum_verified": asset_line in lines,
             "missing_texture_rejected": True,
+            "d3d11_request_verified": True,
             "guest_window_created": "PL_WINDOW created " in process.stderr}
 
 

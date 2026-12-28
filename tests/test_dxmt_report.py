@@ -126,6 +126,16 @@ class DXMTReportTests(unittest.TestCase):
     def test_load_report_accepts_numeric_flags(self):
         check(load_report())
 
+    def test_pacing_metrics_require_samples_and_ordered_percentiles(self):
+        report = load_report()
+        sample = report["samples"][0]
+        sample.update(pacing_wake_samples=180, pacing_wake_late_p50_ms=2, pacing_wake_late_p95_ms=4,
+                      pacing_resume_samples=0, pacing_resume_p50_ms=None, pacing_resume_p95_ms=None)
+        check_load(report)
+        sample["pacing_wake_late_p95_ms"] = 1
+        with self.assertRaises(ValueError):
+            check_load(report)
+
     def test_wrong_backend_rejected(self):
         report = load_report()
         report["backend"] = "Metal"

@@ -144,4 +144,33 @@ HLE64("user32.dll", DestroyWindow, 1) {
     return destroy(c, Arg(c, 0));
 }
 
+HLE64("d3d11.dll", D3D11CreateDeviceAndSwapChain, 12) {
+    constexpr uint32_t invalid_argument = 0x80070057u;
+    constexpr uint32_t sdk_version = 7;
+    constexpr uint32_t hardware = 1, warp = 5, bgra8_unorm = 87, flip_discard = 4;
+    constexpr uint32_t render_target_output = 0x20;
+    const gaddr descriptor = Arg(c, 7);
+    const gaddr swap_out = Arg(c, 8), device_out = Arg(c, 9), context_out = Arg(c, 11);
+    const uint32_t driver = Arg(c, 1);
+    if (!readable(descriptor, 72) || !readable(swap_out, 8) ||
+        !readable(device_out, 8) || !readable(context_out, 8) ||
+        uint32_t(Arg(c, 6)) != sdk_version)
+        return invalid_argument;
+
+    const uint32_t width = Rd32(descriptor), height = Rd32(descriptor + 4);
+    const uint32_t format = Rd32(descriptor + 16), buffer_count = Rd32(descriptor + 40);
+    const gaddr hwnd = Rd64(descriptor + 48);
+    if (!window.handle || hwnd != window.handle || !width || !height || width > 4096 || height > 4096)
+        return invalid_argument;
+    if (Arg(c, 0) || Arg(c, 2) || Arg(c, 3) || Arg(c, 4) || Arg(c, 5) || Arg(c, 10) ||
+        (driver != hardware && driver != warp) || format != bgra8_unorm || buffer_count != 2 ||
+        Rd32(descriptor + 28) != 1 || Rd32(descriptor + 32) != 0 ||
+        Rd32(descriptor + 36) != render_target_output || Rd32(descriptor + 56) != 1 ||
+        Rd32(descriptor + 60) != flip_discard || Rd32(descriptor + 64) != 0)
+        FatalF("graphics scene requested an unsupported D3D11 device or DXGI swap chain");
+
+    StaticProcessLog("PL_D3D11 request %u %u %u %u %u\n", width, height, format, buffer_count, driver);
+    FatalF("d3d11.dll!D3D11CreateDeviceAndSwapChain needs a bound DXMT surface");
+}
+
 }  // namespace recomp::hle

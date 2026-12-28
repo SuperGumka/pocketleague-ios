@@ -148,6 +148,23 @@ def check_load(report, require_complete=True):
                     "completion_wait_p50_ms", "completion_wait_p95_ms",
                     "frame_interval_p50_ms", "frame_interval_p95_ms", "frame_interval_p99_ms"):
             _finite_nonnegative(sample.get(key), f"samples[{index}].{key}")
+        for count_key, p50_key, p95_key in (
+            ("pacing_wake_samples", "pacing_wake_late_p50_ms", "pacing_wake_late_p95_ms"),
+            ("pacing_resume_samples", "pacing_resume_p50_ms", "pacing_resume_p95_ms"),
+        ):
+            keys = (count_key, p50_key, p95_key)
+            if not any(key in sample for key in keys):
+                continue
+            count = sample.get(count_key)
+            if type(count) is not int or count < 0 or not all(key in sample for key in keys):
+                raise ValueError(f"samples[{index}] has incomplete pacing data")
+            if count:
+                _finite_nonnegative(sample[p50_key], f"samples[{index}].{p50_key}")
+                _finite_nonnegative(sample[p95_key], f"samples[{index}].{p95_key}")
+                if sample[p95_key] < sample[p50_key]:
+                    raise ValueError(f"samples[{index}] has unordered pacing percentiles")
+            elif any(sample[key] is not None for key in keys[1:]):
+                raise ValueError(f"samples[{index}] pacing percentiles require observations")
         for key in ("cumulative_completed_frames", "cumulative_missed_deadlines",
                     "metal_allocation_bytes",
                     "thermal_state", "display_callback_count",
