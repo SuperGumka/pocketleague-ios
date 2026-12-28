@@ -1,6 +1,6 @@
 import unittest
 
-from scripts.check_x86_process import verify_device, verify_trace
+from scripts.check_x86_process import verify_compact, verify_device, verify_trace
 
 
 IMAGES = {
@@ -23,6 +23,19 @@ def example_trace():
 
 
 class ProcessTraceTests(unittest.TestCase):
+    def test_compact_trace_checks_arena_and_module_bases(self):
+        events = ("PL_ARENA 268435456 16384\n"
+                  "PL_TLS fixture.exe 1 256 2000000 2001000 0\n"
+                  "PL_DLL fixture.dll 1 256 4000000 4001230 1\n")
+        verify_compact(events)
+        for changed in (
+            events.replace("268435456", "68719476736"),
+            events.replace("4000000", "180000000"),
+            events.replace("16384", "8192"),
+        ):
+            with self.subTest(events=changed), self.assertRaises(ValueError):
+                verify_compact(changed)
+
     def test_valid_trace(self):
         verify_trace(example_trace(), IMAGES)
 

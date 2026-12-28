@@ -14,15 +14,17 @@ The first linked Linux execution stopped at a missing target inside the MinGW TL
 
 The equivalent ARM64 macOS executable also matched all 24 Windows loader events and passed the normal and controlled failure modes. The same runner compiled the overlay sources against the iPhoneOS SDK. These checks cover full execution on an Apple host and iPhoneOS compilation. [Apple ARM64 validation](https://github.com/SuperGumka/pocketleague-ios/actions/runs/52164725037/job/161306169940)
 
-The fixture does not import the optional CORE-MATH functions. The fixture profile links rejection functions for those CRT paths, and execution fails if one is reached. On iPhone, the existing upstream 64 GiB guest virtual address reservation, host stack ownership and temporary-file handling also need validation against the app sandbox and 16 KiB host pages. The guest reservation and stack limits are virtual address sizes. The iPhone diagnostic measures physical footprint separately.
+The fixture does not import the optional CORE-MATH functions. The fixture profile links rejection functions for those CRT paths, and execution fails if one is reached.
+
+The first device report on iOS 27.3 matched its Windows fixture hashes and stopped before the PE entry with “cannot reserve the guest arena.” That build requested a 64 GiB guest address range and a same-size inaccessible guard. The compact profile uses 256 MiB for the guest and 256 MiB for the guard. It relocates the EXE and DLL to 32 MiB and 64 MiB respectively and verifies these bases in the host trace. This is reserved address space. The device report measures physical footprint separately.
 
 ## Physical iPhone diagnostic
 
-The GitHub workflow built the one-shot ARM64 diagnostic with the iPhoneOS SDK and verified that the two bundled Windows files match the native reference. Sideload the IPA using the same signing workflow as the earlier diagnostics. Open **PocketLeague Process**, choose **Run once**, and use **Share report** to export **pocket-full-x86recomp-process-report.json**. To test either controlled failure, quit the app and reopen it before choosing the mode. Keep the report from each run. [PocketLeague-Full-Process-IPA](https://github.com/SuperGumka/pocketleague-ios/actions/runs/52166768141/artifacts/17999455720)
+The GitHub workflow compares the compact layout with the native Windows reference before packaging the iPhoneOS diagnostic. Sideload the IPA using the same signing workflow as the earlier diagnostics. Open **PocketLeague Process**, choose **Run once**, and use **Share report** to export **pocket-full-x86recomp-process-report.json**. To test either controlled failure, quit the app and reopen it before choosing the mode. Keep the report from each run. [Compact iPhone build](https://github.com/SuperGumka/pocketleague-ios/actions/runs/52324164454)
 
 Run the report checker below after extracting **PocketLeague-Windows-oracle** from the same workflow run into **out/windows-reference**.
 
-    python -m scripts.check_x86_process --device-report pocket-full-x86recomp-process-report.json --reference out/windows-reference
+    python -m scripts.check_x86_process --compact --device-report pocket-full-x86recomp-process-report.json --reference out/windows-reference
 
 The report includes the EXE and DLL hashes, the guest result, lifecycle trace, elapsed time, memory footprint snapshots, and thermal states. Peak footprint, per-stage timings and the in-app 100- and 1,000-run modes need a resettable runtime.
 

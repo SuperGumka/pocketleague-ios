@@ -2,6 +2,12 @@ name: PocketLeague PE runtime evaluation
 
 on:
   workflow_dispatch:
+    inputs:
+      apple_runner:
+        description: GitHub-hosted Apple ARM64 runner
+        type: choice
+        options: [macos-26, macos-15]
+        default: macos-26
   push:
     paths:
       - '.github/workflows/pe-runtime-evaluation.yml'
@@ -42,7 +48,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [ubuntu-24.04, macos-26]
+        runner: [ubuntu-24.04, "${{ inputs.apple_runner || 'macos-26' }}"]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 25
     steps:

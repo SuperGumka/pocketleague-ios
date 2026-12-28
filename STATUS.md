@@ -1,6 +1,6 @@
 # Status
 
-The original EXE and DLL produce the expected sum of 94 on Windows x64, Ubuntu and Apple ARM64. Both x86recomp hosts matched all 24 native loader events and passed controlled initialization and thread failures. The iPhoneOS IPA supports one run per app launch. The package check verified both Windows fixture hashes. Physical execution requires a report from iPhone 13. [Sideload IPA](https://github.com/SuperGumka/pocketleague-ios/actions/runs/52166768141/artifacts/17999455720), [Full PE runtime evaluation](docs/FULL_PE_RUNTIME.md)
+The first iPhone 13 report matched the expected Windows fixture hashes and failed before the PE entry when the app tried to reserve guest address space. The replacement layout rebases both images into a 256 MiB arena. Ubuntu matched sum 94 and all 24 Windows loader events in that layout, and both controlled failure paths passed. [Compact runtime checks](https://github.com/SuperGumka/pocketleague-ios/actions/runs/52324164454), [Full PE runtime evaluation](docs/FULL_PE_RUNTIME.md)
 
 ## Verified on Windows x64
 
