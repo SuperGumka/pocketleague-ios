@@ -4,7 +4,7 @@ The first iPhone 13 report matched the expected Windows fixture hashes and faile
 
 The compact IPA passed all three diagnostic modes on iPhone 13 with iOS 27.3. The normal run matched the Windows fixture hashes, sum 94, and all 24 loader events. The initialization failure stopped before the EXE entry and returned 1114. The thread failure reached the EXE entry, rejected the worker, and returned 3. Both failure traces recorded detach notifications. [Verified IPA](https://github.com/SuperGumka/pocketleague-ios/actions/runs/52327626524/artifacts/18081385456)
 
-The original graphical Windows reference rendered a 640 × 360 WARP scene with indexed meshes, a checker texture, two materials, depth and blending. It verified 24 draws, a rendered pixel, a worker-loaded asset checksum, and simulated camera movement. [Graphical PE execution](docs/FULL_GRAPHICAL_PE_EXECUTION.md)
+The original graphical Windows reference verified 24 indexed draws, a rendered pixel, a worker-loaded asset checksum, and simulated camera movement. Linked x86recomp runs on Linux x64 and ARM64 matched the asset checksum, rejected a missing texture, created the guest window, and validated the D3D11 swap-chain request. The guest still needs a bound DXMT surface. [Graphical PE execution](docs/FULL_GRAPHICAL_PE_EXECUTION.md)
 
 ## Verified on Windows x64
 

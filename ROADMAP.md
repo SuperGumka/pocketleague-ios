@@ -25,6 +25,7 @@
 - [x] Verify the controlled initialization and thread failures on iPhone 13.
 - [ ] Reset the process runtime between in-app executions and verify the 100- and 1,000-run modes.
 - [x] Build the original indexed, textured scene and validate the native Windows WARP reference.
+- [x] Run its translated PE on Linux x64 and ARM64 through asset loading, guest window creation and D3D11 request validation.
 - [ ] Route the graphical PE's guest window, D3D11 and DXGI calls to the existing DXMT device and Metal surface.
 - [ ] Validate the graphical PE, guest controller and audio, and sustained frame pacing on iPhone 13.
 

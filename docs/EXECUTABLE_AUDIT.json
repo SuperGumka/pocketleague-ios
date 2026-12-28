@@ -5,7 +5,7 @@
   "launch_attempted": false,
   "experimental_graphical_fixture": {
     "native_windows": "WARP ran 12 reference frames with 24 indexed draws, a checked scene pixel, and worker-loaded external assets.",
-    "linked_linux": "The original graphical entry executed and the worker's asset checksum matched the native reference before the first unsupported Win32 call.",
+    "linked_linux": "x64 and ARM64 ran the original entry, matched the worker's asset checksum, rejected a missing texture, created a guest window and verified the D3D11 device and swap-chain request. The request needs a DXMT surface binding.",
     "physical_iphone": "Integrated graphical execution and sustained performance are pending."
   },
   "experimental_x86recomp_process": {
