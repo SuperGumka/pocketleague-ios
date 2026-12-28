@@ -1,0 +1,88 @@
+name: PocketLeague graphical PE reference
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/graphical-pe.yml'
+      - 'experiments/pe_runtime/fixture_scene.cpp'
+      - 'experiments/pe_runtime/scene.hlsl'
+      - 'experiments/pe_runtime/scene_runner.cpp'
+      - 'experiments/pe_runtime/apply_process_overlay.py'
+      - 'experiments/pe_runtime/process_core/**'
+      - 'scripts/evaluate_graphical_pe.py'
+      - 'scripts/evaluate_pe_runtime.py'
+
+permissions:
+  contents: read
+
+jobs:
+  windows-scene:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12.10'
+      - run: |
+          python -m pip install --only-binary=:all: -r requirements-build.txt
+      - run: python -m scripts.evaluate_graphical_pe --out out/scene-reference
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: PocketLeague-native-Windows-scene
+          path: |
+            out/scene-reference/fixture.exe
+            out/scene-reference/scene.*
+            out/scene-reference/reference.json
+          if-no-files-found: error
+  linked-scene:
+    needs: windows-scene
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: Awis13/x86recomp
+          ref: 1c90fe3a5dad37d0cca551fc9c8ab66a106ede1e
+          path: out/x86recomp-source
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12.10'
+      - run: |
+          python -m pip install --only-binary=:all: -r requirements-build.txt
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: PocketLeague-native-Windows-scene
+          path: out/scene-reference
+      - name: Lift the exact Windows executable
+        run: |
+          cmake -G Ninja -S experiments/pe_runtime/upstream -B out/scene-lifter \
+            -DX86RECOMP_SOURCE="$PWD/out/x86recomp-source" -DCMAKE_BUILD_TYPE=Release
+          cmake --build out/scene-lifter --parallel 4 --target recomp_lift
+          python -m scripts.evaluate_graphical_pe --reference out/scene-reference \
+            --out out/scene-offline --source out/x86recomp-source --lifter out/scene-lifter/lifter/recomp_lift
+      - name: Run the graphical PE through the compact runtime
+        run: |
+          python -m experiments.pe_runtime.apply_process_overlay out/x86recomp-source
+          cmake -G Ninja -S experiments/pe_runtime/process_core -B out/scene-host \
+            -DX86RECOMP_SOURCE="$PWD/out/x86recomp-source" \
+            -DPOCKET_GENERATED="$PWD/out/scene-offline/generated" -DCMAKE_BUILD_TYPE=Release
+          cmake --build out/scene-host --parallel 4 --target pocket_scene_runner
+          python -m scripts.evaluate_graphical_pe --reference out/scene-reference \
+            --out out/scene-execution --runner out/scene-host/pocket_scene_runner
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        if: always()
+        with:
+          name: PocketLeague-linked-scene-evidence
+          path: |
+            out/scene-offline/offline.json
+            out/scene-offline/generated/lift_report.txt
+            out/scene-execution/
+          if-no-files-found: ignore

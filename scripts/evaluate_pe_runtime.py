@@ -193,11 +193,11 @@ def write_symbols(directory, image):
     (directory / "exports.tsv").write_text("\n".join(rows) + "\n", encoding="ascii")
 
 
-def emit(backend, leaf, output, tool=None, source=None, modules=(), *, compact=False):
+def emit(backend, leaf, output, tool=None, source=None, modules=(), *, compact=False, whole_image=False):
     """Keep the original PocketRecompiler path and the pinned offline backend selectable."""
     output.mkdir()
     if backend == "pocket":
-        if modules:
+        if modules or whole_image:
             raise ValueError("PocketRecompiler's existing leaf profile cannot lift modules")
         generated = output / "guest.c"
         generated.write_text(lift(Image(leaf.read_bytes())), encoding="utf-8")
@@ -216,7 +216,7 @@ def emit(backend, leaf, output, tool=None, source=None, modules=(), *, compact=F
         symbols = output / f"seeds-{index}"
         write_symbols(symbols, Image(image.read_bytes()))
         args.extend(["--symbols", str(symbols)])
-    if not modules:
+    if not modules and not whole_image:
         image = Image(leaf.read_bytes())
         args.extend(["--only", f"{image.image_base + image.entry:x}"])
     subprocess.run(args, check=True, timeout=180)
