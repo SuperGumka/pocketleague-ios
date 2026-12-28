@@ -181,7 +181,9 @@ def run_lifted(reference, out, runner):
     stream = subprocess.run([runner, reference / "fixture.exe", "--stream-check"], cwd=reference,
                             capture_output=True, text=True, timeout=30)
     (out / "stream.trace").write_text(stream.stderr, encoding="utf-8")
-    if stream.returncode or json.loads(stream.stdout) != expected["windows_stream_reference"]:
+    if stream.returncode:
+        raise ValueError(f"linked streaming diagnostic exited {stream.returncode}:\n{stream.stderr[:3000]}")
+    if json.loads(stream.stdout) != expected["windows_stream_reference"]:
         raise ValueError("linked streaming and memory checks differ from the Windows reference")
     device_requests = [line.split()[2:] for line in process.stderr.splitlines()
                        if line.startswith("PL_D3D11 request ")]
