@@ -45,6 +45,12 @@ add_library(pocket_process_core OBJECT
   "${runtime}/hle/winmm_timer.cpp"
 )
 target_include_directories(pocket_process_core PUBLIC "${X86RECOMP_SOURCE}/src")
+if(EXISTS "${POCKET_GENERATED}/compact_layout.h")
+  target_include_directories(pocket_process_core PUBLIC "${POCKET_GENERATED}")
+  target_compile_definitions(pocket_process_core PUBLIC POCKET_PROCESS_COMPACT=1)
+elseif(CMAKE_SYSTEM_NAME STREQUAL "iOS")
+  message(FATAL_ERROR "The iPhone diagnostic requires the compact generated layout")
+endif()
 target_compile_features(pocket_process_core PUBLIC cxx_std_20)
 target_compile_options(pocket_process_core PRIVATE -O2 -g0 -fno-strict-aliasing -ffp-contract=off)
 target_link_libraries(pocket_process_core PUBLIC softfloat Threads::Threads)

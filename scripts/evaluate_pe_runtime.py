@@ -20,6 +20,15 @@ FIXTURES = ROOT / "experiments/pe_runtime"
 UPSTREAM = "1c90fe3a5dad37d0cca551fc9c8ab66a106ede1e"
 EXPECTED = {"constructor": 11, "dll": True, "tls_process": 1, "tls_thread": 1,
             "main_tls": 13, "worker_exit": 0, "sum": 94, "score": 47}
+COMPACT_BASES = {"fixture.exe": 0x02000000, "fixture.dll": 0x04000000}
+COMPACT_LAYOUT = {
+    "kPocketArenaBits": 28,
+    "kPocketExeBase": COMPACT_BASES["fixture.exe"],
+    "kPocketDllBase": COMPACT_BASES["fixture.dll"],
+    "kPocketPebBase": 0x0F800000,
+    "kPocketModuleBase": 0x0FA00000,
+    "kPocketThunkBase": 0x0FF00000,
+}
 
 
 def build_fixtures(out):
@@ -184,7 +193,7 @@ def write_symbols(directory, image):
     (directory / "exports.tsv").write_text("\n".join(rows) + "\n", encoding="ascii")
 
 
-def emit(backend, leaf, output, tool=None, source=None, modules=()):
+def emit(backend, leaf, output, tool=None, source=None, modules=(), *, compact=False):
     """Keep the original PocketRecompiler path and the pinned offline backend selectable."""
     output.mkdir()
     if backend == "pocket":
@@ -202,6 +211,8 @@ def emit(backend, leaf, output, tool=None, source=None, modules=()):
     for index, image in enumerate((leaf, *modules)):
         if index:
             args.extend(["--module", str(image)])
+        if compact:
+            args.extend(["--base", f"{COMPACT_BASES[image.name]:x}"])
         symbols = output / f"seeds-{index}"
         write_symbols(symbols, Image(image.read_bytes()))
         args.extend(["--symbols", str(symbols)])
@@ -212,6 +223,11 @@ def emit(backend, leaf, output, tool=None, source=None, modules=()):
     generated = sorted(output.glob("*.cpp"))
     if not generated or not (output / "table.cpp").is_file():
         raise ValueError("upstream lifter did not produce the compiled function table")
+    if compact:
+        constants = ["#pragma once", "namespace recomp {"]
+        constants.extend(f"inline constexpr unsigned {name} = {value:#x};"
+                         for name, value in COMPACT_LAYOUT.items())
+        (output / "compact_layout.h").write_text("\n".join([*constants, "}", ""]), encoding="ascii")
     return generated
 
 
@@ -224,8 +240,8 @@ def lift_findings(path):
     return {"summary": info.splitlines(), "unsupported": unsupported.splitlines(), "warnings": warnings}
 
 
-def verify_tls_dispatch(table, images):
-    """Verify each callback RVA has a compiled destination at its preferred VA."""
+def verify_tls_dispatch(table, images, *, bases=None):
+    """Verify each callback RVA has a compiled destination at its selected VA."""
     entries = re.findall(r"^\s*\{0x([0-9A-Fa-f]+)u, &gen::f_([0-9A-Fa-f]+)\},\s*$",
                          table.read_text(encoding="utf-8"), flags=re.MULTILINE)
     targets = {}
@@ -237,9 +253,10 @@ def verify_tls_dispatch(table, images):
     verified = {}
     for path in images:
         image = Image(path.read_bytes())
+        base = bases[path.name] if bases else image.image_base
         callbacks = tls_callback_rvas(image)
         for rva in callbacks:
-            if image.image_base + rva not in targets:
+            if base + rva not in targets:
                 raise ValueError(f"{path.name}: TLS callback RVA 0x{rva:x} was not emitted")
         verified[path.name] = callbacks
     return verified
@@ -269,9 +286,12 @@ def main():
     parser.add_argument("--lifter", type=Path)
     parser.add_argument("--source", type=Path)
     parser.add_argument("--reference", type=Path, help="directory containing the Windows oracle and its three PEs")
+    parser.add_argument("--compact", action="store_true", help="rebase the full fixture for the iPhone arena")
     args = parser.parse_args()
     if args.backend == "x86recomp" and (not args.lifter or not args.source):
         parser.error("x86recomp requires the built --lifter and pinned --source")
+    if args.compact and (args.backend != "x86recomp" or not args.reference):
+        parser.error("--compact requires the x86recomp backend and the original Windows reference")
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     if args.reference:
@@ -306,9 +326,12 @@ def main():
         if findings["unsupported"] or findings["warnings"]:
             raise ValueError(f"leaf did not lift cleanly: {findings}")
         result["leaf"] = {**findings, **check_leaf(generated, args.source.resolve(), run)}
-        emit(args.backend, exe, run / "full", args.lifter, args.source, (dll,))
+        emit(args.backend, exe, run / "full", args.lifter, args.source, (dll,), compact=args.compact)
         result["full_lift"] = lift_findings(run / "full" / "lift_report.txt")
-        result["tls_dispatch_targets"] = verify_tls_dispatch(run / "full" / "table.cpp", (exe, dll))
+        bases = COMPACT_BASES if args.compact else None
+        result["tls_dispatch_targets"] = verify_tls_dispatch(run / "full" / "table.cpp", (exe, dll), bases=bases)
+        if bases:
+            result["compact_guest_bases"] = bases
         result["full_execution"] = "blocked: pinned RunProcess rejects images with TLS callbacks"
     (out / "evaluation.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(result, indent=2))

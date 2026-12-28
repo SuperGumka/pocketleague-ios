@@ -13,7 +13,8 @@ int main(int argc, char **argv) {
     config.id = "pocketleague-fixture";
     config.guest_dir = "C:\\PocketFixture";
     config.exe_name = exe.filename().string();
-    config.lifted_dlls.push_back({"fixture.dll", 0});
+    config.exe_base = recomp::kPocketExeBase;
+    config.lifted_dlls.push_back({"fixture.dll", recomp::kPocketDllBase});
     config.static_startup = true;
     config.reject_initialization = mode == "reject-init";
     config.reject_worker = mode == "reject-thread";

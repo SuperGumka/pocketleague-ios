@@ -79,7 +79,7 @@ jobs:
         run: |
           python -m scripts.evaluate_pe_runtime --backend x86recomp \
             --source out/x86recomp-source --lifter out/x86recomp-build/lifter/recomp_lift \
-            --reference out/windows-reference
+            --reference out/windows-reference --compact
       - name: Compile the process overlay for iPhoneOS
         if: runner.os == 'macOS'
         run: |
@@ -92,6 +92,17 @@ jobs:
               -isysroot "$sdk" -std=c++20 -I "$source" -O2 -c "$source/runtime/$file" \
               -o "out/runtime-eval/overlay-objects/${file##*/}.o"
           done
+      - name: Link and run the complete process on Apple ARM64
+        if: runner.os == 'macOS'
+        run: |
+          generated="$(find "$PWD/out/runtime-eval" -path '*/full/table.cpp' -print -quit)"
+          test -n "$generated"
+          cmake -S experiments/pe_runtime/process_core -B out/apple-process-host \
+            -DX86RECOMP_SOURCE="$PWD/out/x86recomp-source" -DPOCKET_GENERATED="${generated%/*}" \
+            -DCMAKE_BUILD_TYPE=Release
+          cmake --build out/apple-process-host --parallel 3 --target pocket_process_core_runner
+          python -m scripts.check_x86_process --runner out/apple-process-host/pocket_process_core_runner \
+            --reference out/windows-reference --compact --out out/runtime-eval/apple-process
       - name: Package the iPhone full-process diagnostic
         if: runner.os == 'macOS'
         run: |
@@ -105,17 +116,6 @@ jobs:
           name: PocketLeague-Full-Process-IPA
           path: out/iphone-process/PocketLeague-Full-Process.ipa
           if-no-files-found: error
-      - name: Link and run the complete process on Apple ARM64
-        if: runner.os == 'macOS'
-        run: |
-          generated="$(find "$PWD/out/runtime-eval" -path '*/full/table.cpp' -print -quit)"
-          test -n "$generated"
-          cmake -S experiments/pe_runtime/process_core -B out/apple-process-host \
-            -DX86RECOMP_SOURCE="$PWD/out/x86recomp-source" -DPOCKET_GENERATED="${generated%/*}" \
-            -DCMAKE_BUILD_TYPE=Release
-          cmake --build out/apple-process-host --parallel 3 --target pocket_process_core_runner
-          python -m scripts.check_x86_process --runner out/apple-process-host/pocket_process_core_runner \
-            --reference out/windows-reference --out out/runtime-eval/apple-process
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         if: always()
         with:
@@ -139,12 +139,6 @@ jobs:
           ref: 1c90fe3a5dad37d0cca551fc9c8ab66a106ede1e
           path: out/x86recomp-source
           persist-credentials: false
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          repository: libsdl-org/SDL
-          ref: release-3.4.22
-          path: out/sdl-source
-          persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
           python-version: '3.12.10'
@@ -152,32 +146,8 @@ jobs:
         with:
           name: PocketLeague-Windows-oracle
           path: out/windows-reference
-      - name: Install host dependencies
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends glslang-dev glslang-tools llvm-18-dev ninja-build
+      - run: |
           python -m pip install --only-binary=:all: -r requirements-build.txt
-      - name: Restore SDL host build
-        id: process-sdl
-        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684
-        with:
-          path: out/sdl-install
-          key: pocket-process-sdl-3.4.22-ubuntu-24.04-v1
-      - name: Build SDL for the upstream host runtime
-        if: steps.process-sdl.outputs.cache-hit != 'true'
-        run: |
-          cmake -G Ninja -S out/sdl-source -B out/sdl-build \
-            -DCMAKE_BUILD_TYPE=Release -DSDL_UNIX_CONSOLE_BUILD=ON \
-            -DSDL_TESTS=OFF -DSDL_EXAMPLES=OFF -DSDL_STATIC=OFF \
-            -DCMAKE_INSTALL_PREFIX="$PWD/out/sdl-install"
-          cmake --build out/sdl-build --parallel 4
-          cmake --install out/sdl-build
-      - name: Save SDL host build
-        if: steps.process-sdl.outputs.cache-hit != 'true'
-        uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684
-        with:
-          path: out/sdl-install
-          key: ${{ steps.process-sdl.outputs.cache-primary-key }}
       - name: Generate the exact Windows fixture with the offline lifter
         run: |
           cmake -G Ninja -S experiments/pe_runtime/upstream -B out/x86recomp-build \
@@ -185,21 +155,20 @@ jobs:
           cmake --build out/x86recomp-build --parallel 4 --target recomp_lift
           python -m scripts.evaluate_pe_runtime --backend x86recomp \
             --source out/x86recomp-source --lifter out/x86recomp-build/lifter/recomp_lift \
-            --reference out/windows-reference
+            --reference out/windows-reference --compact
       - name: Build the linked host process
         run: |
           python -m experiments.pe_runtime.apply_process_overlay out/x86recomp-source
           generated="$(find "$PWD/out/runtime-eval" -path '*/full/table.cpp' -print -quit)"
           test -n "$generated"
-          cmake -G Ninja -S experiments/pe_runtime/process_host -B out/process-host \
+          cmake -G Ninja -S experiments/pe_runtime/process_core -B out/process-host \
             -DX86RECOMP_SOURCE="$PWD/out/x86recomp-source" -DPOCKET_GENERATED="${generated%/*}" \
-            -DCMAKE_PREFIX_PATH="$PWD/out/sdl-install" -DRECOMP_LLVM_ROOT=/usr/lib/llvm-18 \
             -DCMAKE_BUILD_TYPE=Release
-          cmake --build out/process-host --parallel 4 --target pocket_process_host
+          cmake --build out/process-host --parallel 4 --target pocket_process_core_runner
       - name: Execute the original EXE and DLL through the linked table
         run: |
-          python -m scripts.check_x86_process --runner out/process-host/pocket_process_host \
-            --reference out/windows-reference --out out/process-trace
+          python -m scripts.check_x86_process --runner out/process-host/pocket_process_core_runner \
+            --reference out/windows-reference --compact --out out/process-trace
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         if: always()
         with:

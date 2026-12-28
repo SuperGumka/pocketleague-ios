@@ -6,6 +6,21 @@ import json
 from pathlib import Path
 import subprocess
 
+from scripts.evaluate_pe_runtime import COMPACT_BASES, COMPACT_LAYOUT
+
+
+def verify_compact(events):
+    arena = [row.split() for row in events.splitlines() if row.startswith("PL_ARENA ")]
+    if len(arena) != 1 or int(arena[0][1]) != 1 << COMPACT_LAYOUT["kPocketArenaBits"]:
+        raise ValueError("the process did not reserve the compact guest arena")
+    if int(arena[0][2]) not in (4096, 16384):
+        raise ValueError("unexpected host page size")
+    for row in events.splitlines():
+        if row.startswith(("PL_TLS ", "PL_DLL ")):
+            _, module, _, _, base, _, _ = row.split()
+            if int(base, 16) != COMPACT_BASES[module]:
+                raise ValueError(f"{module} did not load at the compact base")
+
 
 def verify_trace(events, images, *, require_worker=True):
     lifecycle = [line.split() for line in events.splitlines() if line.startswith(("PL_TLS ", "PL_DLL "))]
@@ -84,6 +99,7 @@ def main():
     target.add_argument("--device-report", type=Path)
     parser.add_argument("--reference", required=True, type=Path)
     parser.add_argument("--out", type=Path)
+    parser.add_argument("--compact", action="store_true", help="require the compact arena and rebased modules")
     args = parser.parse_args()
     reference = json.loads((args.reference / "evaluation.json").read_text())
     expected = reference["windows_oracle"]
@@ -92,6 +108,8 @@ def main():
     if args.device_report:
         report = json.loads(args.device_report.read_text(encoding="utf-8"))
         verify_device(report, reference, native_lifecycle)
+        if args.compact:
+            verify_compact(report["trace"])
         print(f"iPhone full-process report passed for {report['mode']}")
         return
     if args.out is None:
@@ -109,6 +127,8 @@ def main():
         print(proc.stderr, end="", flush=True)
         if proc.returncode != status % 256 or f"PL_RESULT {status}" not in proc.stderr.splitlines():
             raise ValueError(f"{mode}: expected process result {status}, got {proc.returncode}")
+        if args.compact:
+            verify_compact(proc.stderr)
         if mode == "normal":
             records = [json.loads(line) for line in proc.stdout.splitlines() if line.startswith("{")]
             if records != [expected]:

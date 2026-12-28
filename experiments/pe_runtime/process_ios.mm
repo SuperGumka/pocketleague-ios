@@ -72,7 +72,8 @@ NSDictionary* runFixture(NSString* mode) {
     config.id = "pocketleague-fixture";
     config.guest_dir = "C:\\PocketFixture";
     config.exe_name = "fixture.exe";
-    config.lifted_dlls.push_back({"fixture.dll", 0});
+    config.exe_base = recomp::kPocketExeBase;
+    config.lifted_dlls.push_back({"fixture.dll", recomp::kPocketDllBase});
     config.static_startup = true;
     config.reject_initialization = [mode isEqualToString:@"reject-init"];
     config.reject_worker = [mode isEqualToString:@"reject-thread"];

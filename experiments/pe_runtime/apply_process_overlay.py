@@ -24,6 +24,7 @@ def apply(source):
         changes[path] = text.replace(old, new, 1)
 
     replace("runtime.h", "  std::vector<LiftedDll> lifted_dlls;", """  std::vector<LiftedDll> lifted_dlls;
+  gaddr exe_base = 0;
   // Bounded x64 profile: supplied DLLs are statically imported. No dynamic loads.
   bool static_startup = false;
   bool reject_initialization = false;
@@ -49,6 +50,52 @@ void StaticProcessLog(const char* fmt, ...);""")
     replace("platform.cpp", "#pragma clang diagnostic push\n#pragma clang diagnostic ignored",
             "#if !defined(POCKET_PROCESS_IOS)\n#pragma clang diagnostic push\n#pragma clang diagnostic ignored")
     replace("platform.cpp", "#pragma clang diagnostic pop", "#pragma clang diagnostic pop\n#endif")
+    replace("pe_image.h", "#include \"runtime/guest_memory.h\"", """#include "runtime/guest_memory.h"
+#if defined(POCKET_PROCESS_COMPACT)
+#include "compact_layout.h"
+#endif""")
+    replace("pe_image.h", "inline constexpr gaddr kThunkBase64 = 0xFFF000000;", """#if defined(POCKET_PROCESS_COMPACT)
+inline constexpr gaddr kThunkBase64 = kPocketThunkBase;
+#else
+inline constexpr gaddr kThunkBase64 = 0xFFF000000;
+inline constexpr gaddr kPocketExeBase = 0;
+inline constexpr gaddr kPocketDllBase = 0;
+#endif""")
+    replace("hle/hle.h", "inline constexpr gaddr kModuleRegion64 = 0xFFE000000;  // x64 (runtime.h)", """#if defined(POCKET_PROCESS_COMPACT)
+inline constexpr gaddr kModuleRegion64 = kPocketModuleBase;
+#else
+inline constexpr gaddr kModuleRegion64 = 0xFFE000000;  // x64 (runtime.h)
+#endif""")
+    replace("runtime.h", """inline constexpr unsigned kArenaBits64 = 36;
+inline constexpr gaddr kUserLo64 = 0x100000000;
+inline constexpr gaddr kPebVa64 = 0xFFD000000;""", """#if defined(POCKET_PROCESS_COMPACT)
+inline constexpr unsigned kArenaBits64 = kPocketArenaBits;
+inline constexpr gaddr kUserLo64 = 0x10000;
+inline constexpr gaddr kPebVa64 = kPocketPebBase;
+#else
+inline constexpr unsigned kArenaBits64 = 36;
+inline constexpr gaddr kUserLo64 = 0x100000000;
+inline constexpr gaddr kPebVa64 = 0xFFD000000;
+#endif""")
+    replace("guest_memory.cpp", "  const uint64_t span = bits > 32 ? 2 * size : size;  // with the guard", """  // The compact x64 layout also retains an inaccessible guard.
+  const bool compact = bits < 32;
+  const uint64_t span = bits == 32 ? size : 2 * size;""")
+    replace("guest_memory.cpp", "#ifdef MAP_FIXED_NOREPLACE\n  void* p = mmap", """  void* p;
+  if (compact) {
+    p = mmap(nullptr, span, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+  } else {
+#ifdef MAP_FIXED_NOREPLACE
+    p = mmap""")
+    replace("guest_memory.cpp", """  if (p == MAP_FAILED) p = mmap(nullptr, span, PROT_NONE, kReserveFlags, -1, 0);
+#else
+  // Without MAP_FIXED_NOREPLACE the hint is advisory; take what we get.
+  void* p = mmap(hint, span, PROT_NONE, kReserveFlags, -1, 0);
+#endif""", """    if (p == MAP_FAILED) p = mmap(nullptr, span, PROT_NONE, kReserveFlags, -1, 0);
+#else
+    // Without MAP_FIXED_NOREPLACE the hint is advisory; take what we get.
+    p = mmap(hint, span, PROT_NONE, kReserveFlags, -1, 0);
+#endif
+  }""")
     replace("dispatch.cpp", "void Dispatch(Ctx& c, uint64_t target, uint64_t va) {", """bool HasLinkedTarget(gaddr target) {
   if (target - g_exe.lo < g_exe.size)
     return g_exe.table[target - g_exe.lo] != nullptr;
@@ -255,6 +302,13 @@ Thread* CreateGuestThread(uint64_t stack_size) {""")
     replace("process.cpp", "  StartWatchdog();", """#if !defined(POCKET_PROCESS_IOS)
   StartWatchdog();
 #endif""")
+    replace("process.cpp", "  if (!p.mem.Reserve(p.x64 ? kArenaBits64 : 32)) FatalF(\"cannot reserve the guest arena\");",
+            """  const unsigned arena_bits = p.x64 ? kArenaBits64 : 32;
+  if (!p.mem.Reserve(arena_bits)) FatalF("cannot reserve the %u-bit guest arena", arena_bits);
+  if (game.static_startup)
+    StaticProcessLog("PL_ARENA %llu %zu\\n", (unsigned long long)p.mem.size(), p.mem.host_page_size());""")
+    replace("process.cpp", "p.img.Load(exe_path, p.mem, &err, 0, hle::ImportThunk)",
+            "p.img.Load(exe_path, p.mem, &err, game.exe_base, hle::ImportThunk)")
     replace("process.cpp", "  InstallSignalStack();\n  RegisterGuestHostThread(\"guest\", t->tid);",
             """#if !defined(POCKET_PROCESS_IOS)
   InstallSignalStack();

@@ -37,11 +37,12 @@ import re
 import sys
 
 from PocketRecompiler.pe import Image
+from scripts.evaluate_pe_runtime import COMPACT_BASES
 
 image = Image(Path(sys.argv[1]).read_bytes())
-address = image.image_base + image.entry
+address = COMPACT_BASES["fixture.exe"] + image.entry
 table = Path(sys.argv[2]).read_text()
-match = re.search(rf"0x{address:x}u, &gen::(f_[0-9a-f]+)", table, re.IGNORECASE)
+match = re.search(rf"0x{address:08x}u, &gen::(f_[0-9a-f]+)", table, re.IGNORECASE)
 if not match:
     raise SystemExit("the generated table lacks the original executable entry")
 print(match[1])
