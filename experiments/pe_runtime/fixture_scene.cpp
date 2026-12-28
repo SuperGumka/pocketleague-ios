@@ -8,13 +8,23 @@
 #include "scene_dxmt_layout.h"
 
 #include <array>
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 
 namespace {
 using Microsoft::WRL::ComPtr;
-constexpr UINT width = 640, height = 360;
+constexpr UINT default_width = 640;
 constexpr unsigned reference_frames = 12;
+
+unsigned decimal(const char* text) {
+    unsigned value = 0;
+    for (; *text; ++text) {
+        if (*text < '0' || *text > '9' || value > 10000) return UINT32_MAX;
+        value = value * 10 + unsigned(*text - '0');
+    }
+    return value;
+}
 
 struct Vertex { float position[3], normal[3], uv[2]; };
 struct Assets {
@@ -119,7 +129,16 @@ int main(int argc, char** argv) {
     const bool warp = argc == 2 && std::strcmp(argv[1], "--reference") == 0;
     const bool reference = warp || (argc == 2 && std::strcmp(argv[1], "--iphone-reference") == 0);
     const bool smoke = argc == 2 && std::strcmp(argv[1], "--smoke") == 0;
-    const bool scripted = reference || smoke;
+    const bool benchmark = argc == 5 && std::strcmp(argv[1], "--benchmark") == 0;
+    const bool interactive = !reference && !smoke && !benchmark;
+    const bool scripted = !interactive;
+    const unsigned duration = benchmark ? decimal(argv[2]) : smoke ? 10 : 0;
+    const unsigned width = benchmark ? decimal(argv[3]) : default_width;
+    const unsigned height = width * 9 / 16;
+    const unsigned target_fps = benchmark ? decimal(argv[4]) : 60;
+    if (benchmark && ((duration != 10 && duration != 60 && duration != 300 && duration != 1200) ||
+                      (width != 640 && width != 960 && width != 1280 && width != 1920) ||
+                      (target_fps != 0 && target_fps != 30 && target_fps != 60))) return failure("benchmark configuration");
     Assets assets{};
     HANDLE worker = CreateThread(nullptr, 0, load_assets, &assets, 0, nullptr);
     if (!worker) return failure("create asset worker", HRESULT_FROM_WIN32(GetLastError()));
@@ -139,7 +158,7 @@ int main(int argc, char** argv) {
     Window window{CreateWindowExW(0, cls.lpszClassName, L"PocketLeague Scene", WS_OVERLAPPEDWINDOW,
                                   CW_USEDEFAULT, CW_USEDEFAULT, width, height, nullptr, nullptr, instance, nullptr)};
     if (!window.handle) return failure("create window", HRESULT_FROM_WIN32(GetLastError()));
-    if (!scripted) ShowWindow(window.handle, SW_SHOW);
+    if (interactive) ShowWindow(window.handle, SW_SHOW);
 
     DXGI_SWAP_CHAIN_DESC swap_desc{};
     swap_desc.BufferDesc.Width = width;
@@ -241,7 +260,7 @@ int main(int argc, char** argv) {
                                                D3D11_USAGE_STAGING, 0, D3D11_CPU_ACCESS_READ};
         CHECK("create readback buffer", device->CreateTexture2D(&staging_desc, nullptr, &staging));
     }
-    const D3D11_VIEWPORT viewport{0, 0, width, height, 0, 1};
+    const D3D11_VIEWPORT viewport{0, 0, float(width), float(height), 0, 1};
     const UINT stride = sizeof(Vertex), offset = 0;
     context->IASetInputLayout(layout.Get());
     context->IASetVertexBuffers(0, 1, vb.GetAddressOf(), &stride, &offset);
@@ -259,21 +278,40 @@ int main(int argc, char** argv) {
     Sound audio;
     const bool audio_ready = !scripted && audio.initialize(assets);
     LARGE_INTEGER start{}, now{}, frequency{};
-    if (smoke && (!QueryPerformanceFrequency(&frequency) || !QueryPerformanceCounter(&start)))
-        return failure("start smoke timer");
+    if (duration && (!QueryPerformanceFrequency(&frequency) || !QueryPerformanceCounter(&start)))
+        return failure("start benchmark timer");
     float c = 1, s = 0, camera_x = 0, camera_y = 0;
     unsigned frame = 0, draws = 0, present_ok = 0, occluded = 0;
     DWORD last_buttons = 0;
+    bool was_connected = false;
+    unsigned camera_updates = 0, controller_connections = 0, audio_requests = 0;
     unsigned pixel = 0, background = 0;
     while (reference ? frame < reference_frames : smoke || continue_window()) {
         XINPUT_STATE input{};
         const bool available = !scripted && XInputGetState(0, &input) == ERROR_SUCCESS;
+        if (available && !was_connected) {
+            XINPUT_CAPABILITIES capabilities{};
+            if (XInputGetCapabilities(0, XINPUT_FLAG_GAMEPAD, &capabilities) == ERROR_SUCCESS) ++controller_connections;
+        }
+        was_connected = available;
         if (reference && frame >= 6) input.Gamepad.sThumbLX = 14500;
         const DWORD buttons = input.Gamepad.wButtons;
-        if (audio_ready && available && (buttons & ~last_buttons & XINPUT_GAMEPAD_A)) audio.play();
+        if (audio_ready && available && (buttons & ~last_buttons & XINPUT_GAMEPAD_A)) {
+            audio.play();
+            ++audio_requests;
+        }
         last_buttons = buttons;
+        const float previous_x = camera_x, previous_y = camera_y;
         camera_x += axis(input.Gamepad.sThumbLX) * assets.camera_gain;
         camera_y += axis(input.Gamepad.sThumbLY) * assets.camera_gain;
+        float right_x = 0, right_y = 0;
+        if (interactive) {
+            camera_x = std::clamp(camera_x, -1.35f, 1.35f);
+            camera_y = std::clamp(camera_y, -0.75f, 0.75f);
+            right_x = axis(input.Gamepad.sThumbRX) * 0.25f;
+            right_y = axis(input.Gamepad.sThumbRY) * 0.25f;
+        }
+        if (camera_x != previous_x || camera_y != previous_y || right_x || right_y) ++camera_updates;
         const float next_c = c * 0.9992001f - s * 0.0399893f;
         s = s * 0.9992001f + c * 0.0399893f;
         c = next_c;
@@ -284,7 +322,8 @@ int main(int argc, char** argv) {
         context->ClearDepthStencilView(depth_view.Get(), D3D11_CLEAR_DEPTH, 1, 0);
         const Uniforms cubes[] = {
             {{c, s, -0.9f, 0.0f}, {1, 0.58f, 0.24f, 1}, {camera_x, camera_y, 1.65f * height / width, 0}},
-            {{c, -s, 1.1f, 0.20f + s * 0.35f}, {0.26f, 0.75f, 1, 0.75f}, {camera_x, camera_y, 1.65f * height / width, 0}}
+            {{c, -s, 1.1f, 0.20f + s * 0.35f}, {0.26f, 0.75f, 1, 0.75f},
+             {camera_x + right_x, camera_y + right_y, 1.65f * height / width, 0}}
         };
         for (const Uniforms& cube : cubes) {
             context->UpdateSubresource(cb.Get(), 0, nullptr, &cube, 0, 0);
@@ -300,22 +339,29 @@ int main(int argc, char** argv) {
             std::memcpy(&background, bytes, 4);
             context->Unmap(staging.Get(), 0);
         }
-        hr = swap->Present(1, 0);
+        hr = swap->Present(target_fps ? 1 : 0, 0);
         if (hr == S_OK) ++present_ok;
         else if (hr == DXGI_STATUS_OCCLUDED) ++occluded;
         else return failure("present", hr);
         ++frame;
-        if (smoke) {
+        if (duration) {
             if (!QueryPerformanceCounter(&now)) return failure("read smoke timer");
-            if (now.QuadPart - start.QuadPart >= frequency.QuadPart * 10) break;
+            if (now.QuadPart - start.QuadPart >= frequency.QuadPart * duration) break;
+            if (target_fps == 30) {
+                const auto next = start.QuadPart + frequency.QuadPart * frame / target_fps;
+                const auto milliseconds = (next - now.QuadPart) * 1000 / frequency.QuadPart;
+                if (milliseconds > 0) Sleep(DWORD(milliseconds));
+            }
         }
     }
     context->ClearState();
     if (reference && (pixel == background || camera_x <= 0)) return failure("validate scene output");
     std::printf("{\"frames\":%u,\"draws\":%u,\"present_ok\":%u,\"present_occluded\":%u,"
                 "\"scene_pixel_bgra\":\"%08x\",\"background_bgra\":\"%08x\","
-                "\"asset_checksum\":\"%08x\",\"worker_exit\":%lu,\"camera_moved\":%s,\"audio_ready\":%s}\n",
+                "\"asset_checksum\":\"%08x\",\"worker_exit\":%lu,\"camera_moved\":%s,\"audio_ready\":%s,"
+                "\"camera_updates\":%u,\"controller_connections\":%u,\"guest_audio_requests\":%u}\n",
                 frame, draws, present_ok, occluded, pixel, background, assets.checksum,
-                static_cast<unsigned long>(worker_exit), camera_x != 0 ? "true" : "false", audio_ready ? "true" : "false");
+                static_cast<unsigned long>(worker_exit), camera_updates ? "true" : "false", audio_ready ? "true" : "false",
+                camera_updates, controller_connections, audio_requests);
     return 0;
 }

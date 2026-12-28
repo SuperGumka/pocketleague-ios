@@ -5,6 +5,7 @@
 #include "dxmt_probe.h"
 #include "scene_dxmt.h"
 #include "scene_dxmt_layout.h"
+#include "scene_peripherals.h"
 #include "runtime/hle/hle.h"
 #include "runtime/hle/kernel32_state.h"
 #include "runtime/log.h"
@@ -249,6 +250,7 @@ void FinishSceneSurface() {
     if (scene.presentation) {
         PocketDXGIPresentationDrain(scene.presentation);
         scene.stats->metal_bytes = PocketDXGIPresentationMetalBytes(scene.presentation);
+        scene.stats->peak_metal_bytes = std::max(scene.stats->peak_metal_bytes.load(), scene.stats->metal_bytes.load());
     }
     if (scene.stats) scene.stats->forced_releases = unsigned(scene.objects.size());
     for (const auto& [handle, value] : scene.objects) {
@@ -302,14 +304,17 @@ METHOD(GetBuffer) {
 }
 
 METHOD(Present) {
-    if (SceneStopRequested()) return uint32_t(DXGI_ERROR_ACCESS_LOST);
+    if (SceneStopRequested() && !scene.stats->cooperative_stop) return uint32_t(DXGI_ERROR_ACCESS_LOST);
     const HRESULT hr = SWAP()->Present(UINT(Arg(c, 1)), UINT(Arg(c, 2)));
     if (hr == S_OK) {
+        if (scene.stats->cooperative_stop) SceneInputPresented();
         ++scene.stats->presents;
         if (scene.stats->presents == 1) {
             scene.stats->first_present_us = elapsed_us(scene.started);
             StaticProcessLog("PL_GFX first Present accepted\n");
         }
+        if (scene.stats->presents == 1 || scene.stats->presents % 60 == 0)
+            scene.stats->peak_metal_bytes = std::max(scene.stats->peak_metal_bytes.load(), PocketDXGIPresentationMetalBytes(scene.presentation));
     } else if (FAILED(hr)) {
         scene.stats->last_hresult = uint32_t(hr);
     }

@@ -20,6 +20,35 @@ typedef struct {
     int16_t lx, ly, rx, ry;
 } PocketInputState;
 
+static inline int16_t pocket_input_axis(float value) {
+    if (value >= 1.0f) return 32767;
+    if (value <= -1.0f) return -32768;
+    if (value != value) return 0;
+    return (int16_t)(value * (value < 0 ? 32768.0f : 32767.0f));
+}
+
+static inline void pocket_input_sample(PocketInputState *state, unsigned *connected, unsigned present,
+                                       uint16_t buttons, uint8_t lt, uint8_t rt,
+                                       float lx, float ly, float rx, float ry) {
+    PocketInputState next = {0};
+    if (present) {
+        next.buttons = buttons & 0xF3FF;
+        next.left_trigger = lt;
+        next.right_trigger = rt;
+        next.lx = pocket_input_axis(lx);
+        next.ly = pocket_input_axis(ly);
+        next.rx = pocket_input_axis(rx);
+        next.ry = pocket_input_axis(ry);
+    }
+    next.packet = state->packet;
+    if (*connected != !!present || next.buttons != state->buttons ||
+        next.lx != state->lx || next.ly != state->ly || next.rx != state->rx || next.ry != state->ry ||
+        next.left_trigger != state->left_trigger || next.right_trigger != state->right_trigger)
+        ++next.packet;
+    *state = next;
+    *connected = !!present;
+}
+
 typedef struct {
     uint32_t operation, argument;
     union {

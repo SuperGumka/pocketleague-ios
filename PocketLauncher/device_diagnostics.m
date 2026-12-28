@@ -2,6 +2,7 @@
 #import <AVFoundation/AVFoundation.h>
 #import <GameController/GameController.h>
 #import <TargetConditionals.h>
+#import "pcm_wave.h"
 #include "peripheral.h"
 #include <math.h>
 #include <stdlib.h>
@@ -9,15 +10,7 @@
 #include <sys/sysctl.h>
 
 static NSMutableData *PocketWave(unsigned frames) {
-    const uint32_t size = frames * sizeof(int16_t);
-    // RIFF/WAVE PCM, mono, signed 16-bit. iOS and iOS Simulator are little endian.
-    const uint32_t header[] = {
-        0x46464952, size + 36, 0x45564157, 0x20746d66, 16, 0x00010001,
-        POCKET_PCM_RATE, POCKET_PCM_RATE * 2, 0x00100002, 0x61746164, size
-    };
-    NSMutableData *wave = [NSMutableData dataWithLength:sizeof(header) + size];
-    memcpy(wave.mutableBytes, header, sizeof(header));
-    return wave;
+    return PocketPCM16MonoWave(frames * sizeof(int16_t), POCKET_PCM_RATE);
 }
 
 static NSData *PocketTone(void) {

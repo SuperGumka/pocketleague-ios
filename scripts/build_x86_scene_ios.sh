@@ -39,4 +39,12 @@ plutil -insert PocketDXMTRevision -string "$(git -C "$dxmt/Madeira/dxmt" rev-par
 python -m scripts.signed_aot verify executable "$app/PocketLeague" --symbol _macdrv_functions
 ditto -c -k --keepParent "$stage/Payload" "$stage/PocketLeague-Graphical-PE.ipa"
 python -m scripts.validate_ipa "$stage/PocketLeague-Graphical-PE.ipa" --bundle "$bundle" --for-sideloading
+python - "$stage/PocketLeague-Graphical-PE.ipa" <<'PY'
+from pathlib import Path
+import sys
+
+from scripts.check_graphical_first_frame import read_ipa
+
+read_ipa(Path(sys.argv[1]))
+PY
 mv "$stage/PocketLeague-Graphical-PE.ipa" "$out/"

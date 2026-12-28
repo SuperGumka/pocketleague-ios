@@ -6,11 +6,14 @@
 #endif
 
 #include <string>
+#include <chrono>
+#include <thread>
 
 namespace recomp::hle {
 namespace {
 
 constexpr uint32_t wm_create = 0x0001, wm_destroy = 0x0002;
+constexpr uint32_t wm_close = 0x0010, wm_quit = 0x0012;
 constexpr uint32_t wm_nc_create = 0x0081, wm_nc_destroy = 0x0082;
 constexpr uint32_t invalid_parameter = 87, invalid_window = 1400;
 constexpr uint32_t missing_class = 1407, class_exists = 1410;
@@ -22,6 +25,9 @@ struct SceneWindow {
     gaddr instance = 0;
     gaddr handle = 0;
     bool visible = false;
+    bool close_delivered = false;
+    bool quit_pending = false;
+    uint32_t exit_code = 0;
 };
 
 SceneWindow window;
@@ -66,6 +72,69 @@ bool destroy(Ctx& c, gaddr handle) {
 }
 
 }  // namespace
+
+static bool take_message(gaddr address, bool remove) {
+    const bool quit = window.quit_pending;
+#if defined(POCKET_SCENE_DXMT)
+    const bool close = window.handle && !window.close_delivered && SceneStopRequested();
+#else
+    const bool close = false;
+#endif
+    if (!quit && !close) return false;
+    for (unsigned offset = 0; offset < 48; offset += 8) Wr64(address + offset, 0);
+    Wr64(address, quit ? 0 : window.handle);
+    Wr32(address + 8, quit ? wm_quit : wm_close);
+    if (quit) Wr64(address + 16, window.exit_code);
+    if (remove) {
+        if (quit) window.quit_pending = false;
+        else window.close_delivered = true;
+    }
+    return true;
+}
+
+static bool message_buffer(gaddr address) {
+    if (!readable(address, 48)) return false;
+    const auto& memory = g_proc->mem;
+    return (unsigned(memory.QueryProt(address)) & unsigned(Prot::W)) &&
+           (unsigned(memory.QueryProt(address + 47)) & unsigned(Prot::W));
+}
+
+HLE64("user32.dll", PeekMessageW, 5) {
+    if (!message_buffer(Arg(c, 0)) || Arg(c, 1) || Arg(c, 2) || Arg(c, 3) || Arg(c, 4) > 1) {
+        SetLastError(invalid_parameter);
+        return 0;
+    }
+    return take_message(Arg(c, 0), Arg(c, 4));
+}
+
+HLE64("user32.dll", GetMessageW, 4) {
+    const auto output = Arg(c, 0);
+    if (!message_buffer(output) || Arg(c, 1) || Arg(c, 2) || Arg(c, 3)) {
+        SetLastError(invalid_parameter);
+        return UINT32_MAX;
+    }
+    while (!take_message(output, true)) std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    return Rd32(output + 8) != wm_quit;
+}
+
+HLE64("user32.dll", TranslateMessage, 1) {
+    // This fixture's queue carries no keyboard messages.
+    if (!readable(Arg(c, 0), 48)) SetLastError(invalid_parameter);
+    return 0;
+}
+
+HLE64("user32.dll", DispatchMessageW, 1) {
+    const gaddr message = Arg(c, 0);
+    if (!readable(message, 48) || !window.handle || Rd64(message) != window.handle || Rd32(message + 8) != wm_close)
+        return 0;
+    return CallGuest(c, window.procedure, {window.handle, wm_close, Rd64(message + 16), Rd64(message + 24)});
+}
+
+HLE64("user32.dll", PostQuitMessage, 1) {
+    window.quit_pending = true;
+    window.exit_code = uint32_t(Arg(c, 0));
+    return 0;
+}
 
 HLE64("user32.dll", RegisterClassW, 1) {
     const gaddr descriptor = Arg(c, 0);
@@ -187,7 +256,8 @@ HLE64("d3d11.dll", D3D11CreateDeviceAndSwapChain, 12) {
 
     StaticProcessLog("PL_D3D11 request %u %u %u %u %u\n", width, height, format, buffer_count, driver);
 #if defined(POCKET_SCENE_DXMT)
-    if (driver != hardware || width != 640 || height != 360) return invalid_argument;
+    if (driver != hardware || (width != 640 && width != 960 && width != 1280 && width != 1920) ||
+        height != width * 9 / 16) return invalid_argument;
     return OpenSceneDevice(hwnd, width, height, swap_out, device_out, context_out);
 #else
     FatalF("d3d11.dll!D3D11CreateDeviceAndSwapChain needs a bound DXMT surface");

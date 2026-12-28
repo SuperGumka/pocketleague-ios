@@ -7,7 +7,7 @@ on:
         description: GitHub-hosted macOS runner
         type: choice
         options: [macos-26, macos-15, macos-15-intel, xcode-27]
-        default: macos-26
+        default: xcode-27
   push:
     paths:
       - '.github/workflows/graphical-pe.yml'
@@ -17,6 +17,10 @@ on:
       - 'experiments/pe_runtime/scene_window_hle.cpp'
       - 'experiments/pe_runtime/scene_dxmt*'
       - 'experiments/pe_runtime/scene_ios.mm'
+      - 'experiments/pe_runtime/scene_ios_peripherals.*'
+      - 'experiments/pe_runtime/scene_peripherals.*'
+      - 'PocketLauncher/pcm_wave.h'
+      - 'PocketRuntime/peripheral.h'
       - 'PocketGraphics/dxmt_probe.*'
       - 'PocketLauncher/metal_surface.*'
       - 'scripts/build_x86_scene_ios.sh'
@@ -112,7 +116,7 @@ jobs:
           if-no-files-found: error
   iphone-scene:
     needs: linked-scene
-    runs-on: ${{ inputs.apple_runner || 'macos-26' }}
+    runs-on: ${{ inputs.apple_runner || 'xcode-27' }}
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1

@@ -74,7 +74,8 @@ if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
     set(pocket_root "${CMAKE_CURRENT_SOURCE_DIR}/../../..")
     set(madeira "${POCKET_SCENE_DXMT_DIR}/Madeira")
     set(dxheaders "${madeira}/dxmt/include")
-    add_executable(pocket_scene_ios ../scene_ios.mm ../scene_window_hle.cpp ../scene_dxmt_hle.cpp
+    add_executable(pocket_scene_ios ../scene_ios.mm ../scene_ios_peripherals.mm ../scene_peripherals.cpp
+      ../scene_window_hle.cpp ../scene_dxmt_hle.cpp
       "${pocket_root}/PocketLauncher/metal_surface.m")
     set_target_properties(pocket_scene_ios PROPERTIES OBJCXX_STANDARD 20 OBJCXX_STANDARD_REQUIRED ON)
     target_compile_definitions(pocket_scene_ios PRIVATE POCKET_SCENE_DXMT=1
@@ -83,14 +84,15 @@ if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
       "$<$<COMPILE_LANGUAGE:OBJC,OBJCXX>:-fobjc-arc>"
       "$<$<COMPILE_LANGUAGE:CXX>:-fms-extensions>")
     target_include_directories(pocket_scene_ios PRIVATE
-      "${pocket_root}/PocketGraphics" "${pocket_root}/PocketLauncher"
+      "${pocket_root}/PocketGraphics" "${pocket_root}/PocketLauncher" "${pocket_root}/PocketRuntime"
       "${dxheaders}" "${dxheaders}/native/windows" "${dxheaders}/native/directx")
     target_link_options(pocket_scene_ios PRIVATE "LINKER:-exported_symbol,_macdrv_functions" "LINKER:-dead_strip")
     target_link_libraries(pocket_scene_ios PRIVATE pocket_process_core
       "${POCKET_SCENE_DXMT_DIR}/frontend/libPocketDXMT.a"
       "${madeira}/app/Madeira/libdxmt_combined.a"
       "-framework Foundation" "-framework UIKit" "-framework Metal" "-framework MetalFX"
-      "-framework QuartzCore" "-framework IOSurface" "-framework CoreGraphics" sqlite3 z)
+      "-framework QuartzCore" "-framework IOSurface" "-framework CoreGraphics"
+      "-framework GameController" "-framework AVFoundation" sqlite3 z)
   endif()
 else()
   add_executable(pocket_process_core_runner ../process_runner.cpp)

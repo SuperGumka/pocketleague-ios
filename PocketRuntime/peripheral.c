@@ -5,30 +5,9 @@ _Static_assert(sizeof(PocketInputState) == 16, "XINPUT_STATE size");
 _Static_assert(offsetof(PocketInputState, lx) == 8, "XINPUT_GAMEPAD layout");
 _Static_assert(offsetof(PocketPeripheralPacket, data) == 8, "guest bridge layout");
 
-static int16_t axis(float value) {
-    if (value >= 1.0f) return 32767;
-    if (value <= -1.0f) return -32768;
-    if (value != value) return 0;
-    return (int16_t)(value * (value < 0 ? 32768.0f : 32767.0f));
-}
-
 void pocket_input_update(PocketPeripheral *state, unsigned connected, uint16_t buttons,
                          float lx, float ly, float rx, float ry) {
-    PocketInputState next = {0};
-    if (connected) {
-        next.buttons = buttons & 0xF00F;
-        next.lx = axis(lx);
-        next.ly = axis(ly);
-        next.rx = axis(rx);
-        next.ry = axis(ry);
-    }
-    PocketInputState old = state->input;
-    next.packet = old.packet;
-    if (state->connected != !!connected || next.buttons != old.buttons ||
-        next.lx != old.lx || next.ly != old.ly || next.rx != old.rx || next.ry != old.ry)
-        ++next.packet;
-    state->connected = !!connected;
-    state->input = next;
+    pocket_input_sample(&state->input, &state->connected, connected, buttons & 0xF00F, 0, 0, lx, ly, rx, ry);
 }
 
 void pocket_pcm_fixture(int16_t samples[POCKET_PCM_FRAMES], unsigned second) {
