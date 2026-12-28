@@ -97,3 +97,6 @@ The requested 60 Hz cadence was not reached: completed-frame throughput was abou
 - Use Instruments with Game Performance, Metal System Trace and memory profiling. Test memory pressure with bounded caches, on-demand data, short-lived intermediate texture allocations and limited shader compilation concurrency. Record pressure warnings and jetsam diagnostics where available.
 
 For a frame CSV capture, `python -m scripts.summarize_frames private/run.csv` calculates throughput and percentiles. Use `frame_ms` per frame and optional `cpu_ms`, `gpu_ms`, `footprint_bytes`, `metal_bytes` and `thermal_state` columns.
+## Graphical PE first-frame instrumentation
+
+The [first-frame diagnostic](docs/FIRST_GRAPHICAL_FRAME.md) records synchronous shader creation time, time to the first accepted guest Present, time to the first positive Metal display callback, sampled physical footprint, and Metal allocation at shutdown. Accepted Presents and displayed callbacks are separate counts. Collect reference and 10-second iPhone reports before establishing graphical performance baselines.

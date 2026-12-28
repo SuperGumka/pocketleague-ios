@@ -94,7 +94,7 @@ def windows(out):
     sdk = compile_shaders(out)
     source = SOURCE / "fixture_scene.cpp"
     exe = out / "fixture.exe"
-    build_artifact(exe, [source], [*ZIG, "c++", "-target", "x86_64-windows-gnu", "-O2",
+    build_artifact(exe, [source, source.with_name("scene_dxmt_layout.h")], [*ZIG, "c++", "-target", "x86_64-windows-gnu", "-O2",
                                   source, "-ld3d11", "-ldxgi", "-luser32", "-lxinput9_1_0", "-lwinmm",
                                   "-o", "{output}"])
     process = subprocess.run([exe, "--reference"], cwd=out, check=True, capture_output=True, text=True, timeout=60)

@@ -4,6 +4,8 @@ The [signed iOS model](PE_EXECUTION_BOUNDARY.md) records the current PE executio
 
 The compact x86recomp profile matched sum 94 and all 24 Windows loader events on iPhone 13 and passed both controlled failures. The separate graphical reference runs natively on Windows WARP. Its linked Linux execution entered the real PE and verified the worker's asset checksum. The private title's reached instructions, dependencies and services remain unknown. [Full PE runtime evaluation](FULL_PE_RUNTIME.md), [Graphical PE execution](FULL_GRAPHICAL_PE_EXECUTION.md)
 
+The graphical fixture now has an iPhone bridge for its reached D3D11 and DXGI methods. Device reports and visual evidence are pending. The private metadata can prioritize reached dependency identification, loader and ABI coverage, and the graphics interfaces required at startup once evidence identifies those calls. [COM coverage](GUEST_COM_BRIDGE.md), [Device acceptance](FIRST_GRAPHICAL_FRAME.md)
+
 The [machine-readable matrix](EXECUTABLE_AUDIT.json) records categorical findings from the archived read-only audit and evidence from original fixtures. An earlier milestone matched the installed executable to the private audit. This assessment reviewed the archive and did not reverify the installed executable's identity. Static observations identify candidate requirements. Startup reachability, order and dependency criticality remain unknown.
 
 ## What the executable requires

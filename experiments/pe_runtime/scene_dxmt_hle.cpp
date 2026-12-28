@@ -4,17 +4,25 @@
 
 #include "dxmt_probe.h"
 #include "scene_dxmt.h"
+#include "scene_dxmt_layout.h"
 #include "runtime/hle/hle.h"
 #include "runtime/hle/kernel32_state.h"
 #include "runtime/log.h"
 
 #include <array>
+#include <chrono>
 #include <cstring>
 #include <map>
 #include <string>
 
 namespace recomp {
 namespace {
+
+using Clock = std::chrono::steady_clock;
+
+uint64_t elapsed_us(Clock::time_point start) {
+    return std::chrono::duration_cast<std::chrono::microseconds>(Clock::now() - start).count();
+}
 
 enum class Kind { Device, Context, Swap, Buffer, Texture, Target, Depth, Resource, Vertex, Pixel, Layout, Sampler, Blend };
 struct Object { IUnknown* native; Kind kind; unsigned refs; };
@@ -23,6 +31,7 @@ struct Scene {
     void* metal{};
     void* presentation{};
     SceneStats* stats{};
+    Clock::time_point started{};
     gaddr hwnd{};
     std::map<gaddr, Object> objects;
     std::map<Kind, gaddr> tables;
@@ -86,7 +95,7 @@ template<class T> T* get(gaddr address, Kind kind) {
     return static_cast<T*>(value.native);
 }
 
-const GUID& kind_iid(Kind kind) {
+GUID kind_iid(Kind kind) {
     switch (kind) {
     case Kind::Device: return __uuidof(ID3D11Device);
     case Kind::Context: return __uuidof(ID3D11DeviceContext);
@@ -164,7 +173,9 @@ uint32_t create(gaddr output, Kind kind, Create call, bool shader = false) {
     if (!accessible(output, 8, Prot::W)) return E_POINTER;
     Wr64(output, 0);
     T* native = nullptr;
+    const auto started = shader ? Clock::now() : Clock::time_point{};
     const HRESULT result = call(&native);
+    if (shader) scene.stats->shader_us += elapsed_us(started);
     if (FAILED(result)) {
         scene.stats->last_hresult = uint32_t(result);
         StaticProcessLog("PL_GFX HRESULT %s %08x\n", kind_name(kind), uint32_t(result));
@@ -194,6 +205,7 @@ void PrepareSceneSurface(void* layer, void* metal, SceneStats& stats) {
     scene.layer = layer;
     scene.metal = metal;
     scene.stats = &stats;
+    scene.started = Clock::now();
 }
 
 bool AttachSceneWindow(gaddr hwnd) {
@@ -256,6 +268,7 @@ METHOD(QueryInterface) {
     const gaddr handle = Arg(c, 0), output = Arg(c, 2);
     if (!accessible(output, 8, Prot::W)) return uint32_t(E_POINTER);
     Wr64(output, 0);
+    if (!accessible(Arg(c, 1), sizeof(GUID), Prot::R)) return uint32_t(E_POINTER);
     auto& value = object(handle);
     const auto iid = read<GUID>(Arg(c, 1));
     if (iid != __uuidof(IUnknown) && iid != kind_iid(value.kind)) return uint32_t(E_NOINTERFACE);
@@ -278,8 +291,12 @@ METHOD(Release) {
 }
 
 METHOD(GetBuffer) {
+    const auto output = Arg(c, 3);
+    if (!accessible(output, 8, Prot::W)) return uint32_t(E_POINTER);
+    Wr64(output, 0);
+    if (!accessible(Arg(c, 2), sizeof(GUID), Prot::R)) return uint32_t(E_POINTER);
     if (read<GUID>(Arg(c, 2)) != __uuidof(ID3D11Texture2D)) return uint32_t(E_NOINTERFACE);
-    return create<ID3D11Texture2D>(Arg(c, 3), Kind::Texture, [&](auto** out) {
+    return create<ID3D11Texture2D>(output, Kind::Texture, [&](auto** out) {
         return SWAP()->GetBuffer(UINT(Arg(c, 1)), IID_PPV_ARGS(out));
     });
 }
@@ -289,7 +306,10 @@ METHOD(Present) {
     const HRESULT hr = SWAP()->Present(UINT(Arg(c, 1)), UINT(Arg(c, 2)));
     if (hr == S_OK) {
         ++scene.stats->presents;
-        if (scene.stats->presents == 1) StaticProcessLog("PL_GFX first Present accepted\n");
+        if (scene.stats->presents == 1) {
+            scene.stats->first_present_us = elapsed_us(scene.started);
+            StaticProcessLog("PL_GFX first Present accepted\n");
+        }
     } else if (FAILED(hr)) {
         scene.stats->last_hresult = uint32_t(hr);
     }
@@ -440,6 +460,7 @@ METHOD(RSSetViewports) {
 METHOD(ClearRenderTargetView) {
     const auto color = read<std::array<float, 4>>(Arg(c, 2));
     CONTEXT()->ClearRenderTargetView(get<ID3D11RenderTargetView>(Arg(c, 1), Kind::Target), color.data());
+    ++scene.stats->clears;
     return 0;
 }
 METHOD(ClearDepthStencilView) {

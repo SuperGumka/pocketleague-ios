@@ -6,10 +6,10 @@
 namespace recomp {
 
 struct SceneStats {
-    std::atomic_uint draws{}, presents{}, shaders{}, resources{};
+    std::atomic_uint draws{}, presents{}, shaders{}, resources{}, clears{};
     std::atomic_bool stop{}, bound{}, device_created{};
     std::atomic_uint last_hresult{}, released{}, forced_releases{};
-    std::atomic_uint64_t metal_bytes{};
+    std::atomic_uint64_t metal_bytes{}, shader_us{}, first_present_us{};
 };
 
 void PrepareSceneSurface(void* layer, void* metal, SceneStats& stats);

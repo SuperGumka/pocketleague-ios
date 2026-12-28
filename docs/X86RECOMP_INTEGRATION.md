@@ -8,6 +8,8 @@ The follow-up workflow passes the Windows job's three original binaries and JSON
 
 The [graphical PE workflow](FULL_GRAPHICAL_PE_EXECUTION.md) hashes the WARP reference EXE and external assets, lifts the exact EXE into the compact layout, and executes its linked entry through the runtime. Its report records worker asset verification, window creation and the first reached unsupported call.
 
+The iPhone target links the same generated C++ and registers static D3D11 and DXGI COM dispatch with the existing HLE runtime. It binds a native DXMT swap chain to the guest window for the frame and 10-second modes. [DXMT integration](GUEST_DXMT_INTEGRATION.md), [Device acceptance](FIRST_GRAPHICAL_FRAME.md)
+
 | Environment | Result |
 | --- | --- |
 | Local Windows 10 x64, Python 3.12.10, Zig 0.15.2 | Original EXE plus independent DLL completed under the native Windows loader. Result was sum 94 and score 47. The separate compiler-produced control returned 42 and lifted with PocketRecompiler. |

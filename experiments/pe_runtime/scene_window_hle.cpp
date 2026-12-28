@@ -178,6 +178,8 @@ HLE64("d3d11.dll", D3D11CreateDeviceAndSwapChain, 12) {
         return invalid_argument;
     if (Arg(c, 0) || Arg(c, 2) || Arg(c, 3) || Arg(c, 4) || Arg(c, 5) || Arg(c, 10) ||
         (driver != hardware && driver != warp) || format != bgra8_unorm || buffer_count != 2 ||
+        Rd32(descriptor + 8) != 0 || Rd32(descriptor + 12) != 0 ||
+        Rd32(descriptor + 20) != 0 || Rd32(descriptor + 24) != 0 ||
         Rd32(descriptor + 28) != 1 || Rd32(descriptor + 32) != 0 ||
         Rd32(descriptor + 36) != render_target_output || Rd32(descriptor + 56) != 1 ||
         Rd32(descriptor + 60) != flip_discard || Rd32(descriptor + 64) != 0)
@@ -185,6 +187,7 @@ HLE64("d3d11.dll", D3D11CreateDeviceAndSwapChain, 12) {
 
     StaticProcessLog("PL_D3D11 request %u %u %u %u %u\n", width, height, format, buffer_count, driver);
 #if defined(POCKET_SCENE_DXMT)
+    if (driver != hardware || width != 640 || height != 360) return invalid_argument;
     return OpenSceneDevice(hwnd, width, height, swap_out, device_out, context_out);
 #else
     FatalF("d3d11.dll!D3D11CreateDeviceAndSwapChain needs a bound DXMT surface");

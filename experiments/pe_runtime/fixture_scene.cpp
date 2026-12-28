@@ -5,6 +5,8 @@
 #include <xinput.h>
 #include <wrl/client.h>
 
+#include "scene_dxmt_layout.h"
+
 #include <array>
 #include <cstdio>
 #include <cstring>
@@ -114,7 +116,8 @@ struct Uniforms {
 }
 
 int main(int argc, char** argv) {
-    const bool reference = argc == 2 && std::strcmp(argv[1], "--reference") == 0;
+    const bool warp = argc == 2 && std::strcmp(argv[1], "--reference") == 0;
+    const bool reference = warp || (argc == 2 && std::strcmp(argv[1], "--iphone-reference") == 0);
     const bool smoke = argc == 2 && std::strcmp(argv[1], "--smoke") == 0;
     const bool scripted = reference || smoke;
     Assets assets{};
@@ -151,12 +154,25 @@ int main(int argc, char** argv) {
     ComPtr<IDXGISwapChain> swap;
     ComPtr<ID3D11Device> device;
     ComPtr<ID3D11DeviceContext> context;
-    const D3D_DRIVER_TYPE driver = reference ? D3D_DRIVER_TYPE_WARP : D3D_DRIVER_TYPE_HARDWARE;
+    const D3D_DRIVER_TYPE driver = warp ? D3D_DRIVER_TYPE_WARP : D3D_DRIVER_TYPE_HARDWARE;
     HRESULT hr = D3D11CreateDeviceAndSwapChain(nullptr, driver, nullptr, 0, nullptr, 0, D3D11_SDK_VERSION,
                                                &swap_desc, &swap, &device, nullptr, &context);
     if (FAILED(hr)) return failure("create device and swap chain", hr);
 
 #define CHECK(stage, expression) do { hr = (expression); if (FAILED(hr)) return failure(stage, hr); } while (false)
+    {
+        ComPtr<IUnknown> identity;
+        ComPtr<ID3D11Device> repeated;
+        CHECK("query COM identity", device.As(&identity));
+        CHECK("query original interface", identity.As(&repeated));
+        if (repeated.Get() != device.Get()) return failure("validate COM identity");
+        repeated->AddRef();
+        repeated->Release();
+        const GUID unsupported{};
+        void* rejected = device.Get();
+        if (identity->QueryInterface(unsupported, &rejected) != E_NOINTERFACE || rejected)
+            return failure("reject unsupported interface");
+    }
     unsigned char vs_data[8192], ps_data[8192];
     // The builder pads the DXBC files. Header size selects the verified shader payload.
     if (!read_file("scene.vs.dxbc", vs_data, sizeof vs_data) ||

@@ -60,6 +60,7 @@ NSDictionary* run(NSString* mode, PocketPresentationLayer* layer, recomp::SceneS
         @"x86recomp_revision": [bundle objectForInfoDictionaryKey:@"PocketX86recompRevision"],
         @"dxmt_revision": [bundle objectForInfoDictionaryKey:@"PocketDXMTRevision"],
         @"device_model": model(), @"ios_version": NSProcessInfo.processInfo.operatingSystemVersionString,
+        @"metal_device": layer.device.name ?: @"unknown", @"backend": @"DXMT / Metal",
         @"width": @(scene_width), @"height": @(scene_height),
         @"jit_used": @NO, @"interpreter_used": @NO, @"fallback_used": @NO,
     } mutableCopy];
@@ -90,15 +91,16 @@ NSDictionary* run(NSString* mode, PocketPresentationLayer* layer, recomp::SceneS
     static Trace output;
     config.process_output = record;
     config.output_context = &output;
+    const NSTimeInterval started = NSProcessInfo.processInfo.systemUptime;
     recomp::PrepareSceneSurface((__bridge void*)layer, (__bridge void*)layer.device, stats);
     int status = -1;
     try {
         status = recomp::RunProcess(config, exe.fileSystemRepresentation, bundle.resourcePath.fileSystemRepresentation,
-                                    [mode isEqualToString:@"smoke"] ? "--smoke" : "--reference");
+                                    [mode isEqualToString:@"smoke"] ? "--smoke" : "--iphone-reference");
     } catch (const recomp::StaticProcessExit& exit) {
         status = int(exit.code);
     } catch (const std::exception& error) {
-        report[@"error"] = @(error.what());
+        report[@"error"] = [NSString stringWithUTF8String:error.what()];
     }
     recomp::FinishSceneSurface();
     NSString* trace;
@@ -108,9 +110,11 @@ NSDictionary* run(NSString* mode, PocketPresentationLayer* layer, recomp::SceneS
                                       encoding:NSUTF8StringEncoding];
     }
     report[@"trace"] = trace ?: @"";
+    report[@"elapsed_ms"] = @((NSProcessInfo.processInfo.systemUptime - started) * 1000);
     report[@"exit_status"] = @(status);
     report[@"window_bound"] = @(stats.bound.load());
     report[@"device_created"] = @(stats.device_created.load());
+    report[@"swap_chain_created"] = @(stats.device_created.load());
     report[@"created_shaders"] = @(stats.shaders.load());
     report[@"created_resources"] = @(stats.resources.load());
     report[@"draws"] = @(stats.draws.load());
@@ -120,13 +124,27 @@ NSDictionary* run(NSString* mode, PocketPresentationLayer* layer, recomp::SceneS
     report[@"released_interfaces"] = @(stats.released.load());
     report[@"forced_interface_releases"] = @(stats.forced_releases.load());
     NSDictionary* result = nil;
+    NSString* gate = @"guest_entry";
+    NSMutableArray* runtimeErrors = [NSMutableArray array];
     for (NSString* line in [trace componentsSeparatedByString:@"\n"]) {
-        if ([line hasPrefix:@"{"]) {
+        if ([line hasPrefix:@"PL_ENTRY "]) report[@"guest_entry_executed"] = @YES;
+        if ([line hasPrefix:@"PL_WINDOW created "]) report[@"guest_hwnd"] = [line componentsSeparatedByString:@" "].lastObject;
+        if ([line hasPrefix:@"PL_GFX HRESULT "] || [line hasPrefix:@"PL_ERROR "] || [line containsString:@"failed (0x"])
+            [runtimeErrors addObject:line];
+        if ([line hasPrefix:@"{"] && !result) {
             result = [NSJSONSerialization JSONObjectWithData:[line dataUsingEncoding:NSUTF8StringEncoding]
                                                      options:0 error:nullptr];
-            break;
         }
     }
+    if (report[@"guest_entry_executed"]) gate = @"window_device_swap_chain";
+    if (stats.device_created) gate = @"render_target_and_clear";
+    if (stats.clears) gate = @"shaders_and_indexed_draw";
+    if (stats.draws) gate = @"present_and_display";
+    report[@"runtime_errors"] = runtimeErrors;
+    if (runtimeErrors.count && !report[@"error"]) report[@"error"] = runtimeErrors.firstObject;
+    report[@"first_failing_gate"] = gate;
+    report[@"shader_creation_ms"] = @(stats.shader_us.load() * 0.001);
+    if (stats.first_present_us) report[@"first_accepted_present_ms"] = @(stats.first_present_us.load() * 0.001);
     if (result) report[@"guest_result"] = result;
     if (stats.stop.load()) report[@"status"] = @"stopped";
     else if (status == 0 && result && stats.bound && stats.device_created && stats.shaders == 2 &&
@@ -159,6 +177,7 @@ NSDictionary* run(NSString* mode, PocketPresentationLayer* layer, recomp::SceneS
 @property(nonatomic, strong) UIButton* reportButton;
 @property(nonatomic, strong) NSTimer* timer;
 @property(nonatomic, strong) NSDictionary* result;
+@property(nonatomic, copy) NSString* runID;
 - (void)runMode:(NSString*)mode;
 @end
 
@@ -240,6 +259,7 @@ static void* worker(void* raw) {
 - (void)start:(NSString*)mode {
     self.runReference.enabled = self.runSmoke.enabled = NO;
     self.stop.enabled = YES;
+    self.runID = [[NSUUID.UUID.UUIDString substringToIndex:8] uppercaseString];
     _started = NSProcessInfo.processInfo.systemUptime;
     [self refresh];
     __weak PocketGraphicalScene* weakSelf = self;
@@ -284,13 +304,16 @@ static void* worker(void* raw) {
     NSString* stage = self.result[@"error"] ?: self.result[@"status"];
     if (!stage) stage = _stats.stop ? @"Stopping" : _stats.device_created ? @"Rendering" :
                        _stats.bound ? @"Creating DXMT device" : @"Starting Windows process";
-    self.statusLabel.text = [NSString stringWithFormat:@"%@\n%u draws · %u presents · %u displayed",
-                             stage, _stats.draws.load(), _stats.presents.load(), _displayed];
+    self.statusLabel.text = [NSString stringWithFormat:@"%@\n%u draws / %u presents / %u displayed\nRun %@",
+                             stage, _stats.draws.load(), _stats.presents.load(), _displayed, self.runID];
 }
 
 - (void)shareReport {
     NSMutableDictionary* report = [self.result mutableCopy];
     report[@"displayed_frames"] = @(_displayed);
+    report[@"run_id"] = self.runID;
+    if (_displayed && [report[@"first_failing_gate"] isEqual:@"present_and_display"])
+        report[@"first_failing_gate"] = [report[@"status"] isEqual:@"guest_completed"] ? NSNull.null : @"reference_completion";
     report[@"first_display_callback_ms"] = _displayed ? @(_firstDisplay * 1000) : NSNull.null;
     report[@"peak_sampled_footprint_bytes"] = _peak ? @(_peak) : NSNull.null;
     NSURL* url = [NSURL fileURLWithPath:[NSTemporaryDirectory()

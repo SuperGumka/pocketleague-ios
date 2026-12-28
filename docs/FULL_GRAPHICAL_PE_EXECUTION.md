@@ -1,5 +1,7 @@
 # Full graphical PE execution
 
+The iPhone build routes the original PE's graphics calls through the [guest COM bridge](GUEST_COM_BRIDGE.md) and [shared DXMT presentation path](GUEST_DXMT_INTEGRATION.md). The Windows WARP reference and iPhone modes use the same executable and assets. The [first-frame diagnostic](FIRST_GRAPHICAL_FRAME.md) describes the remaining physical validation.
+
 The original Windows x64 scene uses a normal PE entry, a Win32 window, a D3D11 device and a DXGI swap chain. A Windows worker loads the mesh, indices, checker texture, PCM click and camera settings from separate files. The guest application loop draws two moving indexed cubes with different materials, perspective, directional lighting, depth testing and alpha blending.
 
 The native reference runs 12 frames on WARP at 640 × 360, with two indexed draws per frame. It drives camera movement with deterministic controller values and checks one rendered pixel against the clear color. The hidden reference window returned 12 occluded Present statuses locally. These are DXGI results for a hidden window. The interactive path polls XInput and submits the generated click through WinMM on an A-button press.
