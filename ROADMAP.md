@@ -31,6 +31,8 @@
 - [ ] Verify controller-driven camera input and guest audio while the graphical PE renders.
 - [ ] Measure frame intervals and thermal behavior over longer runs, and test repeated execution within one launch.
 
+Run the [integrated diagnostics](docs/INTEGRATED_RUNTIME.md) and review the [compatibility gaps](docs/REMAINING_COMPATIBILITY_GAPS.md) before extending fixture coverage.
+
 - [x] Map the archived private executable audit to the tested capabilities in the [readiness matrix](docs/EXECUTABLE_AUDIT.md).
 - [x] Compare one isolated bounded indexed load with native Windows x64 and ARM64 emulation.
 - [ ] Obtain authoritative evidence for the audited build's supported offline startup path and required launcher state.

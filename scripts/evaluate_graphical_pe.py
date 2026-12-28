@@ -18,6 +18,12 @@ from scripts.evaluate_pe_runtime import COMPACT_BASES, emit, lift_findings, veri
 
 SOURCE = ROOT / "experiments" / "pe_runtime"
 DATA = ("scene.mesh", "scene.indices", "scene.rgba", "scene.pcm", "scene.cfg", "scene.vs.dxbc", "scene.ps.dxbc")
+STREAM = "scene.stream"
+
+
+def stream_identity(path):
+    with path.open("rb") as asset:
+        return hashlib.file_digest(asset, "sha256").hexdigest()
 
 
 def build_assets(out):
@@ -52,6 +58,12 @@ def build_assets(out):
         pcm.extend(struct.pack("<h", noise * min(sample, 80) * (1600 - sample) // (80 * 6400)))
     (out / DATA[3]).write_bytes(pcm)
     (out / DATA[4]).write_bytes(struct.pack("<f", 0.045))
+    pattern = (b"PocketLeague original streaming fixture\x00" * 2048)[:65536 - 8]
+    with (out / STREAM).open("wb") as stream:
+        for chunk in range(512):
+            stream.write(struct.pack("<I", chunk))
+            stream.write(pattern)
+            stream.write(struct.pack("<I", chunk ^ 0xFFFFFFFF))
 
 
 def compile_shaders(out):
@@ -106,15 +118,20 @@ def windows(out):
             or asset_line != f"PL_SCENE_ASSETS {reference['asset_checksum']}"):
         raise ValueError("the WARP reference is missing required scene evidence")
     verify_missing_texture(out)
+    stream_result = subprocess.run([exe, "--stream-check"], cwd=out, check=True, capture_output=True, text=True, timeout=30)
+    stream = json.loads(stream_result.stdout)
+    if stream != {"reads": 16, "bytes": 1048576, "large_seek": True, "missing_file_rejected": True}:
+        raise ValueError("Windows streaming reference did not verify all checks")
     result = {"schema_version": 1, "windows_sdk": sdk, "sha256": identities(out),
-              "windows_reference": reference, "missing_texture_rejected": True}
+              "windows_reference": reference, "missing_texture_rejected": True,
+              "stream_sha256": stream_identity(out / STREAM), "windows_stream_reference": stream}
     (out / "reference.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
     return result
 
 
 def offline(reference, out, lifter, source):
     expected = json.loads((reference / "reference.json").read_text(encoding="utf-8"))
-    if expected["sha256"] != identities(reference):
+    if expected["sha256"] != identities(reference) or expected["stream_sha256"] != stream_identity(reference / STREAM):
         raise ValueError("the graphical fixture differs from the native reference")
     exe = reference / "fixture.exe"
     out.mkdir(parents=True, exist_ok=True)
@@ -161,6 +178,11 @@ def run_lifted(reference, out, runner):
             raise ValueError(f"unclassified graphical runtime failure ({process.returncode})")
         status, blocker = "blocked", error[1]
     verify_missing_texture(reference, runner)
+    stream = subprocess.run([runner, reference / "fixture.exe", "--stream-check"], cwd=reference,
+                            capture_output=True, text=True, timeout=30)
+    (out / "stream.trace").write_text(stream.stderr, encoding="utf-8")
+    if stream.returncode or json.loads(stream.stdout) != expected["windows_stream_reference"]:
+        raise ValueError("linked streaming and memory checks differ from the Windows reference")
     device_requests = [line.split()[2:] for line in process.stderr.splitlines()
                        if line.startswith("PL_D3D11 request ")]
     if device_requests != [["640", "360", "87", "2", "5"]]:
@@ -170,6 +192,7 @@ def run_lifted(reference, out, runner):
             "asset_checksum_verified": asset_line in lines,
             "missing_texture_rejected": True,
             "d3d11_request_verified": True,
+            "streaming_and_memory_verified": True,
             "guest_window_created": "PL_WINDOW created " in process.stderr}
 
 

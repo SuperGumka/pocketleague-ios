@@ -1,5 +1,7 @@
 # Guest D3D11 and DXGI COM
 
+The restart path drains the Metal backend and retires the bridge before unmapping its guest arena. [Resource lifetime](GUEST_RESOURCE_LIFETIME.md)
+
 Each exposed interface is an eight-byte guest heap object pointing to a guest vtable. Its slots hold x86recomp HLE thunk addresses. The guest dispatches through the existing static call tables into compiled host adapters. A process-local registry holds the native DXMT pointer, interface type, and reference count for each handle. Repeat acquisitions of the same native interface reuse the existing guest identity. `QueryInterface` supports `IUnknown` and the exposed interface for each object. `Release` frees the guest handle and native reference when the count reaches zero.
 
 | Interface | Implemented methods beyond `IUnknown` |

@@ -1,0 +1,19 @@
+# Integrated graphical runtime
+
+PocketLeague Scene runs the same original x64 Windows fixture through statically linked x86recomp code and the existing DXMT-to-Metal surface. The interactive mode polls XInput using the selected iOS extended gamepad in slot 0. The guest applies its dead zone and moves the camera from the left stick. The right stick offsets the blue cube. The guest's A-button press sends the original mono PCM from `scene.pcm` to WinMM.
+
+The WinMM subset supports one 16-bit mono stream at 16 or 48 kHz and one prepared `WAVEHDR`. Submission copies bounded PCM to a native WAV buffer and schedules `AVAudioPlayer` on the main queue. A ticket identifies the associated playback. The guest worker applies completion or interruption to the guest header. The audio report distinguishes submission, native play acceptance and delegate completion. Simultaneous sounds, looping, volume, and hardware underrun counts are outside this fixture profile.
+
+Input timing uses the controller callback, guest polling and accepted Present. It measures the software path. Packet gaps can include axis changes. Native and guest button masks show which controls and transitions were observed. Disconnect and reconnect stay visible to the running guest.
+
+1. Connect the Data Frog X3 and start screen recording with audio. Open **Interactive · controller + audio**. Move both sticks, press and release supported buttons, and tap A several times to trigger guest PCM. Disconnect and reconnect without leaving the app, then check control again. Tap **Stop** and share `pocket-full-graphical-interactive-report.json`.
+2. Select **Run restart stress test** for ten reference executions. Share `pocket-graphical-restart-stress-report.json`. The benchmark and stress settings also offer 100 iterations.
+3. Use **Run lifecycle recovery**, return to the iPhone Home Screen while the guest is running, then return to PocketLeague Scene and start **Run lifecycle recovery** again. After rendering, tap **Stop** and export `pocket-graphical-lifecycle-report.json` from the second run. It includes the previous lifecycle events and cleanup result.
+4. Run the [A15 benchmark sequence](A15_SUSTAINED_PERFORMANCE.md). A system memory warning, serious thermal state, or an active scene losing focus requests guest shutdown.
+
+```sh
+python -m scripts.check_graphical_first_frame --ipa PocketLeague-Graphical-PE.ipa \
+  --visual recording.MOV --audio-evidence recording.MOV pocket-full-graphical-interactive-report.json
+```
+
+Interactive acceptance requires physical movement and audible evidence in addition to the machine report. Keep device recordings and raw reports private. Sideload from the [graphical IPA workflow](https://github.com/SuperGumka/pocketleague-ios/actions/workflows/graphical-pe.yml). The [known-good first-frame build](https://github.com/SuperGumka/pocketleague-ios/actions/runs/52382848663) remains the reference for the earlier physical result. The IPA includes x86recomp, SoftFloat, DXMT, Madeira, LLVM, and PocketLeague notices. [Third-party notices](../THIRD_PARTY_NOTICES.md)

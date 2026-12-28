@@ -2,6 +2,7 @@
 
 
 def apply_restart(replace):
+    replace("hle/kernel32.cpp", 'HLE("kernel32.dll", HeapReAlloc, 4)', 'HLE64("kernel32.dll", HeapReAlloc, 4)')
     replace("runtime.h", "  bool reject_worker = false;", """  bool reject_worker = false;
   bool restartable = false;""")
     replace("runtime.h", "  std::atomic<uint32_t> next_tid{0x100};", """  std::atomic<uint32_t> next_tid{0x100};

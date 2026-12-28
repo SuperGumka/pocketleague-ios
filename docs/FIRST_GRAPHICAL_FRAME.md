@@ -1,5 +1,7 @@
 # Full Graphical PE — First Frame
 
+For subsequent interactive and restart builds, use the [integrated runtime test instructions](INTEGRATED_RUNTIME.md).
+
 The first sideload IPA was built on GitHub Actions at `563487b`. The hosted Windows reference and both Linux linked-runtime checks passed. The downloaded ARM64 IPA passed archive validation and contained all eight files from the exact Windows fixture artifact. [Hosted build and artifacts](https://github.com/SuperGumka/pocketleague-ios/actions/runs/52382848663)
 
 ## Verified on iPhone 13

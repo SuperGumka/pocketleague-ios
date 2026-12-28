@@ -226,6 +226,7 @@ uint32_t OpenSceneDevice(gaddr hwnd, unsigned width, unsigned height, gaddr swap
     Wr64(swap_out, 0);
     Wr64(device_out, 0);
     Wr64(context_out, 0);
+    if (SceneStopRequested()) return DXGI_ERROR_ACCESS_LOST;
     if (!scene.hwnd || scene.hwnd != hwnd || scene.presentation) return E_INVALIDARG;
     scene.presentation = PocketDXGICreatePresentation(scene.layer, scene.metal, width, height);
     if (!scene.presentation) return E_FAIL;

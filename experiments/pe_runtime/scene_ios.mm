@@ -22,7 +22,7 @@ namespace {
 
 constexpr unsigned scene_width = 640, scene_height = 360;
 
-struct RenderOptions { unsigned width = scene_width, seconds = 10, fps = 60, repetitions = 10; };
+struct RenderOptions { unsigned width = scene_width, seconds = 10, fps = 60, repetitions = 10; bool intervals = true; };
 
 NSString* digest(NSData* data) {
     if (!data || data.length > UINT32_MAX) return @"";
@@ -90,6 +90,7 @@ NSDictionary* run(NSString* mode, RenderOptions options, PocketPresentationLayer
         }
     }
     report[@"sha256"] = hashes;
+    report[@"stream_sha256"] = reference[@"stream_sha256"];
     NSString* exe = [bundle.resourcePath stringByAppendingPathComponent:@"fixture.exe"];
     recomp::GameConfig config{};
     config.id = "pocketleague-scene";
@@ -188,6 +189,15 @@ NSDictionary* run(NSString* mode, RenderOptions options, PocketPresentationLayer
     for (NSString* line in [trace componentsSeparatedByString:@"\n"]) {
         if ([line hasPrefix:@"PL_ENTRY "]) report[@"guest_entry_executed"] = @YES;
         if ([line hasPrefix:@"PL_WINDOW created "]) report[@"guest_hwnd"] = [line componentsSeparatedByString:@" "].lastObject;
+        if ([line hasPrefix:@"PL_STREAM "]) {
+            NSArray<NSString*>* values = [line componentsSeparatedByString:@" "];
+            if (values.count == 7) report[@"streaming"] = @{
+                @"reads": @(values[1].longLongValue), @"random_reads": @(values[2].longLongValue),
+                @"bytes": @(values[3].longLongValue), @"read_time_us": @(values[4].longLongValue),
+                @"max_read_us": @(values[5].longLongValue), @"large_offset_checked": @(values[6].intValue == 1),
+                @"chunk_bytes": @65536
+            };
+        }
         if ([line hasPrefix:@"PL_GFX HRESULT "] || [line hasPrefix:@"PL_ERROR "] || [line containsString:@"failed (0x"])
             [runtimeErrors addObject:line];
         if ([line hasPrefix:@"{"] && !result) {
@@ -224,11 +234,14 @@ NSDictionary* run(NSString* mode, RenderOptions options, PocketPresentationLayer
     recomp::SceneStats _stats;
     uint64_t _peak;
     unsigned _displayed;
+    unsigned _drawables, _zeroCallbacks;
     NSTimeInterval _started;
     NSTimeInterval _firstDisplay;
     CFTimeInterval _lastPresentation;
     std::vector<double> _intervals;
     RenderOptions _options;
+    NSProcessInfoThermalState _lastThermal;
+    bool _collectIntervals;
 }
 @property(nonatomic, strong) UIWindow* window;
 @property(nonatomic, strong) PocketPresentationLayer* surface;
@@ -360,28 +373,30 @@ static void* worker(void* raw) {
 - (void)updateSettings {
     __weak PocketGraphicalScene* weakSelf = self;
     NSMutableArray* groups = [NSMutableArray new];
-    for (unsigned group = 0; group != 4; ++group) {
+    for (unsigned group = 0; group != 5; ++group) {
         NSMutableArray* items = [NSMutableArray new];
-        NSArray<NSNumber*>* choices = @[@[@640, @960, @1280, @1920], @[@10, @60, @300, @1200], @[@30, @60, @0], @[@10, @100]][group];
-        const unsigned selected = group == 0 ? _options.width : group == 1 ? _options.seconds : group == 2 ? _options.fps : _options.repetitions;
+        NSArray<NSNumber*>* choices = @[@[@640, @960, @1280, @1920], @[@10, @60, @300, @1200], @[@30, @60, @0], @[@10, @100], @[@1, @0]][group];
+        const unsigned selected = group == 0 ? _options.width : group == 1 ? _options.seconds : group == 2 ? _options.fps :
+            group == 3 ? _options.repetitions : unsigned(_options.intervals);
         for (NSNumber* item in choices) {
             const unsigned value = item.unsignedIntValue;
             NSString* title = group == 0 ? [NSString stringWithFormat:@"%u × %u", value, value * 9 / 16] :
                 group == 1 ? [NSString stringWithFormat:@"%u s", value] : group == 3 ? [NSString stringWithFormat:@"%u runs", value] :
-                value ? [NSString stringWithFormat:@"%u FPS", value] : @"Uncapped";
+                group == 4 ? (value ? @"Enabled" : @"Disabled") : value ? [NSString stringWithFormat:@"%u FPS", value] : @"Uncapped";
             UIAction* action = [UIAction actionWithTitle:title image:nil identifier:nil handler:^(UIAction* unused) {
                 PocketGraphicalScene* owner = weakSelf;
                 if (!owner) return;
                 if (group == 0) owner->_options.width = value;
                 else if (group == 1) owner->_options.seconds = value;
                 else if (group == 2) owner->_options.fps = value;
-                else owner->_options.repetitions = value;
+                else if (group == 3) owner->_options.repetitions = value;
+                else owner->_options.intervals = value != 0;
                 [owner updateSettings];
             }];
             action.state = value == selected ? UIMenuElementStateOn : UIMenuElementStateOff;
             [items addObject:action];
         }
-        [groups addObject:[UIMenu menuWithTitle:@[@"Resolution", @"Duration", @"Frame target", @"Stress repetitions"][group] children:items]];
+        [groups addObject:[UIMenu menuWithTitle:@[@"Resolution", @"Duration", @"Frame target", @"Stress repetitions", @"Display interval sampling"][group] children:items]];
     }
     self.settings.menu = [UIMenu menuWithTitle:@"Benchmark settings" children:groups];
 }
@@ -399,16 +414,19 @@ static void* worker(void* raw) {
     _stats.stop = false;
     _stats.reset_counters();
     _displayed = 0;
+    _drawables = _zeroCallbacks = 0;
     _lastPresentation = _firstDisplay = 0;
     _intervals.clear();
     _peak = 0;
     self.stop.enabled = YES;
     self.runID = [[NSUUID.UUID.UUIDString substringToIndex:8] uppercaseString];
     _started = NSProcessInfo.processInfo.systemUptime;
+    _lastThermal = NSProcessInfo.processInfo.thermalState;
     self.lifecycleEvents = [NSMutableArray new];
     [self recordLifecycle:@"start"];
     RenderOptions options = [mode isEqualToString:@"benchmark"] ? _options : RenderOptions{};
     options.repetitions = _options.repetitions;
+    _collectIntervals = options.intervals && ![mode isEqualToString:@"stress"];
     self.surface.drawableSize = CGSizeMake(options.width, options.width * 9 / 16);
     if ([mode isEqualToString:@"interactive"] || [mode isEqualToString:@"lifecycle"]) {
         self.peripherals = [PocketScenePeripherals new];
@@ -416,11 +434,16 @@ static void* worker(void* raw) {
     }
     __weak PocketGraphicalScene* weakSelf = self;
     NSString* runID = self.runID;
+    self.surface.acquired = ^{
+        PocketGraphicalScene* owner = weakSelf;
+        if (owner && [owner.runID isEqualToString:runID]) ++owner->_drawables;
+    };
     self.surface.presented = ^(CFTimeInterval time) {
         PocketGraphicalScene* owner = weakSelf;
-        if (!owner || ![owner.runID isEqualToString:runID] || time <= 0) return;
+        if (!owner || ![owner.runID isEqualToString:runID]) return;
+        if (time <= 0) { ++owner->_zeroCallbacks; return; }
         if (!owner->_displayed++) owner->_firstDisplay = NSProcessInfo.processInfo.systemUptime - owner->_started;
-        if (owner->_lastPresentation && time > owner->_lastPresentation && owner->_intervals.size() < 144000)
+        if (owner->_collectIntervals && owner->_lastPresentation && time > owner->_lastPresentation && owner->_intervals.size() < 144000)
             owner->_intervals.push_back((time - owner->_lastPresentation) * 1000);
         owner->_lastPresentation = time;
         if (!owner.stop.enabled) [owner refresh];
@@ -495,7 +518,12 @@ static void* worker(void* raw) {
 
 - (void)refresh {
     _peak = std::max(_peak, footprint());
-    if (self.stop.enabled && NSProcessInfo.processInfo.thermalState >= NSProcessInfoThermalStateSerious)
+    const auto thermal = NSProcessInfo.processInfo.thermalState;
+    if (thermal != _lastThermal) {
+        _lastThermal = thermal;
+        [self recordLifecycle:[NSString stringWithFormat:@"thermal_%ld", (long)thermal]];
+    }
+    if (self.stop.enabled && thermal >= NSProcessInfoThermalStateSerious)
         [self requestStop:@"thermal"];
     NSString* stage = self.result[@"error"] ?: self.result[@"status"];
     if (!stage) stage = _stats.stop ? @"Stopping" : _stats.device_created ? @"Rendering" :
@@ -507,6 +535,8 @@ static void* worker(void* raw) {
 - (void)shareReport {
     NSMutableDictionary* report = [self.result mutableCopy];
     report[@"displayed_frames"] = @(_displayed);
+    report[@"drawables_acquired"] = @(_drawables);
+    report[@"zero_timestamp_callbacks"] = @(_zeroCallbacks);
     report[@"run_id"] = self.runID;
     if (_displayed && [report[@"first_failing_gate"] isEqual:@"present_and_display"])
         report[@"first_failing_gate"] = [report[@"status"] isEqual:@"guest_completed"] ? NSNull.null : @"reference_completion";
@@ -514,6 +544,9 @@ static void* worker(void* raw) {
     report[@"peak_sampled_footprint_bytes"] = _peak ? @(_peak) : NSNull.null;
     report[@"available_process_bytes"] = @(os_proc_available_memory());
     report[@"thermal_state"] = @(NSProcessInfo.processInfo.thermalState);
+    report[@"gpu_frame_ms"] = NSNull.null;
+    report[@"cpu_frame_ms"] = NSNull.null;
+    report[@"display_interval_sampling"] = @(_collectIntervals);
     report[@"lifecycle_events"] = self.lifecycleEvents;
     if (self.previousLifecycle && [report[@"mode"] isEqual:@"lifecycle"]) report[@"previous_lifecycle_run"] = self.previousLifecycle;
     report[@"stop_reason"] = self.stopReason ?: @"completed";

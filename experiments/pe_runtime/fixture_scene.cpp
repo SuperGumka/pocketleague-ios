@@ -9,6 +9,7 @@
 
 #include <array>
 #include <algorithm>
+#include <atomic>
 #include <cstdio>
 #include <cstring>
 
@@ -107,6 +108,119 @@ bool continue_window() {
     return true;
 }
 
+constexpr unsigned stream_chunks = 512;
+constexpr unsigned stream_chunk_bytes = 65536;
+
+struct StreamResult {
+    std::atomic_bool stop{false};
+    unsigned reads{}, random_reads{}, errors{}, max_read_us{};
+    uint64_t read_us{}, bytes{};
+    bool large_seek{};
+};
+
+bool stream_extent(FILE* input) {
+    unsigned char byte = 0;
+    return _fseeki64(input, (1LL << 32) + 4096, SEEK_SET) == 0 && std::fread(&byte, 1, 1, input) == 0 &&
+           std::feof(input) && !std::ferror(input);
+}
+
+bool stream_chunk(unsigned char* buffer, unsigned chunk, bool verify_extent, StreamResult& result) {
+    FILE* input = std::fopen("scene.stream", "rb");
+    if (!input) return false;
+    if (verify_extent) result.large_seek = stream_extent(input);
+    LARGE_INTEGER start{}, end{}, frequency{};
+    QueryPerformanceFrequency(&frequency);
+    QueryPerformanceCounter(&start);
+    const bool read = _fseeki64(input, int64_t(chunk) * stream_chunk_bytes, SEEK_SET) == 0 &&
+                      std::fread(buffer, 1, stream_chunk_bytes, input) == stream_chunk_bytes;
+    QueryPerformanceCounter(&end);
+    const bool closed = std::fclose(input) == 0;
+    unsigned marker = 0, trailer = 0;
+    if (read) {
+        std::memcpy(&marker, buffer, sizeof marker);
+        std::memcpy(&trailer, buffer + stream_chunk_bytes - sizeof trailer, sizeof trailer);
+    }
+    if (!read || !closed || marker != chunk || trailer != ~chunk || (verify_extent && !result.large_seek)) return false;
+    ++result.reads;
+    result.bytes += stream_chunk_bytes;
+    if (frequency.QuadPart > 0) {
+        const auto microseconds = uint64_t(end.QuadPart - start.QuadPart) * 1000000 / frequency.QuadPart;
+        result.read_us += microseconds;
+        result.max_read_us = std::max(result.max_read_us, unsigned(microseconds));
+    }
+    return true;
+}
+
+bool stream_bounded_memory() {
+    HANDLE heap = GetProcessHeap();
+    auto* block = static_cast<unsigned char*>(HeapAlloc(heap, HEAP_ZERO_MEMORY, 64));
+    if (!block) return false;
+    block[0] = 0x5a;
+    auto* expanded = static_cast<unsigned char*>(HeapReAlloc(heap, HEAP_ZERO_MEMORY, block, 4096));
+    const bool valid = expanded && expanded[0] == 0x5a && expanded[4095] == 0;
+    const bool freed = HeapFree(heap, 0, expanded ? expanded : block) != FALSE;
+    return valid && freed;
+}
+
+bool stream_buffer_valid(void* buffer) {
+    MEMORY_BASIC_INFORMATION memory{};
+    return VirtualQuery(buffer, &memory, sizeof memory) == sizeof memory && memory.State == MEM_COMMIT &&
+           memory.Protect == PAGE_READWRITE;
+}
+
+bool release_stream_buffer(void* buffer) {
+    DWORD previous = 0;
+    const bool protected_read = VirtualProtect(buffer, stream_chunk_bytes, PAGE_READONLY, &previous) && previous == PAGE_READWRITE;
+    const bool decommitted = VirtualFree(buffer, stream_chunk_bytes, MEM_DECOMMIT) != FALSE;
+    const bool released = VirtualFree(buffer, 0, MEM_RELEASE) != FALSE;
+    return protected_read && decommitted && released;
+}
+
+DWORD WINAPI stream_assets(void* argument) {
+    auto& result = *static_cast<StreamResult*>(argument);
+    auto* buffer = static_cast<unsigned char*>(VirtualAlloc(nullptr, stream_chunk_bytes, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE));
+    if (!buffer) { ++result.errors; return 1; }
+    if (!stream_buffer_valid(buffer) || !stream_bounded_memory()) ++result.errors;
+    for (unsigned index = 0; !result.errors && !result.stop.load(std::memory_order_relaxed); ++index) {
+        const bool random = index % 4 == 3;
+        const unsigned chunk = random ? (index * 197 + 73) % stream_chunks : (index - index / 4) % stream_chunks;
+        if (!stream_chunk(buffer, chunk, index == 0, result)) ++result.errors;
+        else if (random) ++result.random_reads;
+        Sleep(50);
+    }
+    if (!release_stream_buffer(buffer)) ++result.errors;
+    return result.errors != 0;
+}
+
+struct StreamWorker {
+    StreamResult result;
+    HANDLE handle{};
+    ~StreamWorker() { finish(); }
+    void finish() {
+        if (!handle) return;
+        result.stop.store(true, std::memory_order_relaxed);
+        WaitForSingleObject(handle, INFINITE);
+        CloseHandle(handle);
+        handle = nullptr;
+    }
+};
+
+int stream_reference() {
+    StreamResult result;
+    FILE* missing = std::fopen("scene.expected-missing", "rb");
+    if (missing) { std::fclose(missing); return 1; }
+    if (!stream_bounded_memory()) return 1;
+    auto* buffer = static_cast<unsigned char*>(VirtualAlloc(nullptr, stream_chunk_bytes, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE));
+    if (!buffer) return 1;
+    bool valid = stream_buffer_valid(buffer);
+    for (unsigned index = 0; index != 16 && valid; ++index)
+        valid = stream_chunk(buffer, index & 1 ? stream_chunks - index : index, index == 0, result);
+    if (!release_stream_buffer(buffer) || !valid) return 1;
+    std::printf("{\"reads\":%u,\"bytes\":%llu,\"large_seek\":true,\"missing_file_rejected\":true}\n",
+                result.reads, static_cast<unsigned long long>(result.bytes));
+    return 0;
+}
+
 int failure(const char* stage, HRESULT hr = E_FAIL) {
     std::fprintf(stderr, "%s failed (0x%08lx)\n", stage, static_cast<unsigned long>(hr));
     return 1;
@@ -126,6 +240,7 @@ struct Uniforms {
 }
 
 int main(int argc, char** argv) {
+    if (argc == 2 && std::strcmp(argv[1], "--stream-check") == 0) return stream_reference();
     const bool warp = argc == 2 && std::strcmp(argv[1], "--reference") == 0;
     const bool reference = warp || (argc == 2 && std::strcmp(argv[1], "--iphone-reference") == 0);
     const bool smoke = argc == 2 && std::strcmp(argv[1], "--smoke") == 0;
@@ -277,6 +392,11 @@ int main(int argc, char** argv) {
 
     Sound audio;
     const bool audio_ready = !scripted && audio.initialize(assets);
+    StreamWorker streaming;
+    if (benchmark) {
+        streaming.handle = CreateThread(nullptr, 0, stream_assets, &streaming.result, 0, nullptr);
+        if (!streaming.handle) return failure("start asset streaming worker");
+    }
     LARGE_INTEGER start{}, now{}, frequency{};
     if (duration && (!QueryPerformanceFrequency(&frequency) || !QueryPerformanceCounter(&start)))
         return failure("start benchmark timer");
@@ -355,6 +475,12 @@ int main(int argc, char** argv) {
         }
     }
     context->ClearState();
+    streaming.finish();
+    if (streaming.result.errors) return failure("stream external asset");
+    if (benchmark)
+        std::printf("PL_STREAM %u %u %llu %llu %u %u\n", streaming.result.reads, streaming.result.random_reads,
+                    static_cast<unsigned long long>(streaming.result.bytes), static_cast<unsigned long long>(streaming.result.read_us),
+                    streaming.result.max_read_us, unsigned(streaming.result.large_seek));
     if (reference && (pixel == background || camera_x <= 0)) return failure("validate scene output");
     std::printf("{\"frames\":%u,\"draws\":%u,\"present_ok\":%u,\"present_occluded\":%u,"
                 "\"scene_pixel_bgra\":\"%08x\",\"background_bgra\":\"%08x\","

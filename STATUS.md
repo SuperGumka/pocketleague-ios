@@ -1,5 +1,7 @@
 # Status
 
+The next graphical IPA adds guest XInput and WinMM, the Windows close-message path, restart diagnostics and configurable A15 benchmarks. Physical acceptance of these new modes awaits device reports and recordings. [Integrated runtime](docs/INTEGRATED_RUNTIME.md)
+
 The first iPhone 13 report matched the expected Windows fixture hashes and failed before the PE entry when the app tried to reserve guest address space. The replacement layout rebases both images into a 256 MiB arena. Ubuntu matched sum 94 and all 24 Windows loader events in that layout, and both controlled failure paths passed. [Compact runtime checks](https://github.com/SuperGumka/pocketleague-ios/actions/runs/52324164454), [Full PE runtime evaluation](docs/FULL_PE_RUNTIME.md)
 
 The compact IPA passed all three diagnostic modes on iPhone 13 with iOS 27.3. The normal run matched the Windows fixture hashes, sum 94, and all 24 loader events. The initialization failure stopped before the EXE entry and returned 1114. The thread failure reached the EXE entry, rejected the worker, and returned 3. Both failure traces recorded detach notifications. [Verified IPA](https://github.com/SuperGumka/pocketleague-ios/actions/runs/52327626524/artifacts/18081385456)

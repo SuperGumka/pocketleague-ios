@@ -22,6 +22,10 @@ def read_ipa(path):
         manifest = plistlib.loads(archive.read(APP + "Info.plist"))
         reference = json.loads(archive.read(APP + "reference.json"))
         actual = {name: hashlib.sha256(archive.read(APP + name)).hexdigest() for name in FILES}
+        if "stream_sha256" in reference:
+            with archive.open(APP + "scene.stream") as stream:
+                if hashlib.file_digest(stream, "sha256").hexdigest() != reference["stream_sha256"]:
+                    raise ValueError("IPA streaming fixture does not match the Windows artifact")
     if manifest.get("CFBundleIdentifier") != "org.pocketleague.graphicalscene":
         raise ValueError("IPA is not the graphical scene diagnostic")
     if reference.get("sha256") != actual:
@@ -77,6 +81,12 @@ def validate_integration(report):
             value = intervals.get(key)
             if type(value) not in (int, float) or not math.isfinite(value) or value <= 0:
                 raise ValueError(f"invalid display interval statistic {key}")
+        if "stream_sha256" in report:
+            streaming = report["streaming"]
+            reads = count(streaming, "reads")
+            if (reads < 4 or count(streaming, "bytes") != reads * 65536 or
+                    not 0 < count(streaming, "random_reads") < reads or streaming.get("large_offset_checked") is not True):
+                raise ValueError("missing completed bounded streaming workload")
     elif mode == "stress":
         runs = count(report, "requested_runs")
         iterations = report["iterations"]
@@ -99,6 +109,8 @@ def validate_integration(report):
 def validate(report, manifest, reference):
     if count(report, "schema_version") != 1 or report.get("sha256") != reference["sha256"]:
         raise ValueError("report schema or fixture identity mismatch")
+    if report.get("stream_sha256") != reference.get("stream_sha256"):
+        raise ValueError("streaming fixture identity mismatch")
     for key, plist_key in (("source_revision", "PocketSourceRevision"),
                            ("x86recomp_revision", "PocketX86recompRevision"),
                            ("dxmt_revision", "PocketDXMTRevision")):

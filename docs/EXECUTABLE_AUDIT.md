@@ -6,6 +6,8 @@ The compact x86recomp profile matched sum 94 and all 24 Windows loader events on
 
 The original graphical fixture passed both iPhone 13 modes with visible rendering and matching reports. The 12-frame reference matched both sampled Windows WARP pixels. The private executable's startup path still requires evidence of the reached dependencies, loader and ABI behavior, and graphics interfaces. [COM coverage](GUEST_COM_BRIDGE.md), [Device results](FIRST_GRAPHICAL_FRAME.md)
 
+The newer diagnostic adds guest XInput and WinMM, process restart, and bounded asset streaming tests. The readiness matrix separates results from earlier physical runs and the new integrated tests. [Remaining compatibility gaps](REMAINING_COMPATIBILITY_GAPS.md)
+
 The [machine-readable matrix](EXECUTABLE_AUDIT.json) records categorical findings from the archived read-only audit and evidence from original fixtures. An earlier milestone matched the installed executable to the private audit. This assessment reviewed the archive and did not reverify the installed executable's identity. Static observations identify candidate requirements. Startup reachability, order and dependency criticality remain unknown.
 
 ## What the executable requires

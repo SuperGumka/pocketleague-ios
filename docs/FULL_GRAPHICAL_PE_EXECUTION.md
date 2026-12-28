@@ -1,5 +1,7 @@
 # Full graphical PE execution
 
+The [integrated runtime](INTEGRATED_RUNTIME.md) extends this fixture with guest XInput and WinMM, benchmark settings, and in-app process restart testing.
+
 The iPhone build routes the original PE's graphics calls through the [guest COM bridge](GUEST_COM_BRIDGE.md) and [shared DXMT presentation path](GUEST_DXMT_INTEGRATION.md). The Windows WARP reference and iPhone modes use the same executable and assets. Both modes passed on iPhone 13 with matching report and visual evidence. [First-frame results](FIRST_GRAPHICAL_FRAME.md)
 
 The original Windows x64 scene uses a normal PE entry, a Win32 window, a D3D11 device and a DXGI swap chain. A Windows worker loads the mesh, indices, checker texture, PCM click and camera settings from separate files. The guest application loop draws two moving indexed cubes with different materials, perspective, directional lighting, depth testing and alpha blending.
