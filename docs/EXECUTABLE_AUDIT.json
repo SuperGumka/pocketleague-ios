@@ -7,7 +7,7 @@
     "native_windows": "WARP ran 12 reference frames with 24 indexed draws, a checked scene pixel, and worker-loaded external assets.",
     "linked_linux": "x64 and ARM64 ran the original entry, matched the worker's asset checksum, rejected a missing texture, created a guest window and verified the D3D11 device and swap-chain request. The request needs a DXMT surface binding.",
     "iphone_diagnostic": "Guest window mapping and static D3D11/DXGI COM dispatch to the pinned DXMT device and Metal surface are implemented for the original fixture.",
-    "physical_iphone": "Integrated graphical execution and sustained performance are pending report and visual evidence."
+    "physical_iphone": "On iPhone 13 with iOS 27.3, both modes passed with matching reports and screen recording. The 12-frame reference completed 24 indexed draws and exactly matched two Windows WARP pixel samples. The 10-second run recorded 605 accepted Presents, 602 Metal display callbacks, and 1210 indexed draws."
   },
   "experimental_x86recomp_process": {
     "upstream_revision": "1c90fe3a5dad37d0cca551fc9c8ab66a106ede1e",

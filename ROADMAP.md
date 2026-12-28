@@ -27,8 +27,9 @@
 - [x] Build the original indexed, textured scene and validate the native Windows WARP reference.
 - [x] Run its translated PE on Linux x64 and ARM64 through asset loading, guest window creation and D3D11 request validation.
 - [x] Implement the graphical PE's guest window binding and D3D11/DXGI calls through the existing DXMT device and Metal surface.
-- [ ] Verify the 12-frame reference and 10-second scene on iPhone 13 with matching reports and visual evidence.
-- [ ] Validate the graphical PE, guest controller and audio, and sustained frame pacing on iPhone 13.
+- [x] Verify the 12-frame reference and 10-second scene on iPhone 13 with matching reports and visual evidence.
+- [ ] Verify controller-driven camera input and guest audio while the graphical PE renders.
+- [ ] Measure frame intervals and thermal behavior over longer runs, and test repeated execution within one launch.
 
 - [x] Map the archived private executable audit to the tested capabilities in the [readiness matrix](docs/EXECUTABLE_AUDIT.md).
 - [x] Compare one isolated bounded indexed load with native Windows x64 and ARM64 emulation.
