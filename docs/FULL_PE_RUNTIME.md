@@ -20,7 +20,9 @@ The first device report on iOS 27.3 matched its Windows fixture hashes and stopp
 
 ## Physical iPhone diagnostic
 
-The GitHub workflow compares the compact layout with the native Windows reference before packaging the iPhoneOS diagnostic. Sideload the IPA using the same signing workflow as the earlier diagnostics. Open **PocketLeague Process**, choose **Run once**, and use **Share report** to export **pocket-full-x86recomp-process-report.json**. To test either controlled failure, quit the app and reopen it before choosing the mode. Keep the report from each run. [Compact iPhone build](https://github.com/SuperGumka/pocketleague-ios/actions/runs/52324164454)
+The GitHub workflow compares the compact layout with the native Windows reference before packaging the iPhoneOS diagnostic. Three compact build requests passed the Windows and Ubuntu comparisons. GitHub cancelled their macOS jobs after each waited for a hosted runner, so the compact IPA is pending. [Latest build attempt](https://github.com/SuperGumka/pocketleague-ios/actions/runs/52327626524)
+
+Once the compact IPA is available, sideload it using the same signing workflow as the earlier diagnostics. Open **PocketLeague Process**, choose **Run once**, and use **Share report** to export **pocket-full-x86recomp-process-report.json**. To test either controlled failure, quit the app and reopen it before choosing the mode. Keep the report from each run.
 
 Run the report checker below after extracting **PocketLeague-Windows-oracle** from the same workflow run into **out/windows-reference**.
 

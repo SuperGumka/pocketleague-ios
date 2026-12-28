@@ -2,6 +2,8 @@
 
 The first iPhone 13 report matched the expected Windows fixture hashes and failed before the PE entry when the app tried to reserve guest address space. The replacement layout rebases both images into a 256 MiB arena. Ubuntu matched sum 94 and all 24 Windows loader events in that layout, and both controlled failure paths passed. [Compact runtime checks](https://github.com/SuperGumka/pocketleague-ios/actions/runs/52324164454), [Full PE runtime evaluation](docs/FULL_PE_RUNTIME.md)
 
+GitHub could not allocate a macOS runner for any of the three compact build requests. The compact iPhone IPA and physical retest are pending. [Latest build attempt](https://github.com/SuperGumka/pocketleague-ios/actions/runs/52327626524)
+
 ## Verified on Windows x64
 
 - The original synthetic PE had 53 bytes of x86-64 code and an empty directory table. The current fixture adds register subtraction and a ZF-driven branch. Its native oracle still matches the PE code bytes.
