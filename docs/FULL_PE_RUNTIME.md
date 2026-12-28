@@ -20,9 +20,11 @@ The first device report on iOS 27.3 matched its Windows fixture hashes and stopp
 
 ## Physical iPhone diagnostic
 
-The GitHub workflow compares the compact layout with the native Windows reference before packaging the iPhoneOS diagnostic. Three compact build requests passed the Windows and Ubuntu comparisons. GitHub cancelled their macOS jobs after each waited for a hosted runner, so the compact IPA is pending. [Latest build attempt](https://github.com/SuperGumka/pocketleague-ios/actions/runs/52327626524)
+The retried GitHub workflow passed the compact runtime comparison on macOS and packaged the replacement iPhoneOS diagnostic. The iPhone 13 report on iOS 27.3 matched both Windows fixture hashes, sum 94, and all 24 Windows loader events. The guest worker and process each returned 0. The phone used 16 KiB host pages, and the report recorded no JIT or fallback. [Verified IPA](https://github.com/SuperGumka/pocketleague-ios/actions/runs/52327626524/artifacts/18081385456)
 
-Once the compact IPA is available, sideload it using the same signing workflow as the earlier diagnostics. Open **PocketLeague Process**, choose **Run once**, and use **Share report** to export **pocket-full-x86recomp-process-report.json**. To test either controlled failure, quit the app and reopen it before choosing the mode. Keep the report from each run.
+Both controlled failure reports came from the same IPA. The initialization failure ran the DLL attach and detach notifications, stopped before the EXE entry point, and returned 1114. The thread failure entered the EXE, rejected worker creation, ran EXE and DLL detach notifications, and returned 3.
+
+Sideload the compact IPA using the same signing workflow as the earlier diagnostics. Open **PocketLeague Process**, choose **Run once**, and use **Share report** to export **pocket-full-x86recomp-process-report.json**. To test either controlled failure, quit the app and reopen it before choosing the mode. Keep the report from each run.
 
 Run the report checker below after extracting **PocketLeague-Windows-oracle** from the same workflow run into **out/windows-reference**.
 

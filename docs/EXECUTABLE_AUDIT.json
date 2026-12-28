@@ -16,7 +16,7 @@
     "host_offline_lift": "1,062 recovered entries and five linked TLS destinations",
     "host_full_process": "Ubuntu matched the complete Windows result, including sum 94. Controlled initialization and worker failures passed.",
     "arm64": "macOS ARM64 matched the full Windows result and 24 loader events. The iPhoneOS SDK linked the complete fixture and runtime into the sideload IPA.",
-    "physical_iphone_full_process": "Initial iOS 27.3 report matched the fixture hashes and failed before entry when reserving address space. A compact guest arena is verified on Ubuntu. Physical execution of the compact build is pending.",
+    "physical_iphone_full_process": "The compact build passed the normal run and both controlled failure modes on iPhone 13 with iOS 27.3. Both fixture hashes, sum 94, and all 24 normal loader events matched the Windows reference. The failure paths returned 1114 and 3, respectively. Repeated execution awaits device validation.",
     "title_startup_requirements": "Reachability, unsupported services and module coverage remain unknown."
   },
   "tools": {

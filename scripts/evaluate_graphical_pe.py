@@ -138,7 +138,8 @@ def run_lifted(reference, out, runner):
         status, blocker = "blocked", error[1]
     return {"sha256": expected["sha256"], "status": status, "runtime_error": blocker,
             "original_entry_executed": "PL_ENTRY " in process.stderr,
-            "asset_checksum_verified": asset_line in lines}
+            "asset_checksum_verified": asset_line in lines,
+            "guest_window_created": "PL_WINDOW created " in process.stderr}
 
 
 def main():

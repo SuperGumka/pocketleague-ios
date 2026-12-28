@@ -8,6 +8,7 @@ on:
       - 'experiments/pe_runtime/fixture_scene.cpp'
       - 'experiments/pe_runtime/scene.hlsl'
       - 'experiments/pe_runtime/scene_runner.cpp'
+      - 'experiments/pe_runtime/scene_window_hle.cpp'
       - 'experiments/pe_runtime/apply_process_overlay.py'
       - 'experiments/pe_runtime/process_core/**'
       - 'scripts/evaluate_graphical_pe.py'

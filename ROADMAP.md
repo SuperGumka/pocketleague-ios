@@ -21,9 +21,12 @@
 - [x] Add an experimental x86recomp overlay for static module startup, linked TLS callbacks and x64 guest thread and CRT services.
 - [x] Run the unchanged EXE and DLL from the PE entry on Ubuntu. Compare the full result and loader events with Windows and verify the worker lifecycle.
 - [x] Package the linked ARM64 iPhoneOS fixture in a sideload IPA for single runs and controlled failures.
-- [ ] Verify the single-run and controlled failure reports on iPhone 13.
+- [x] Verify the single full-process run on iPhone 13 against the native Windows reference.
+- [x] Verify the controlled initialization and thread failures on iPhone 13.
 - [ ] Reset the process runtime between in-app executions and verify the 100- and 1,000-run modes.
-- [ ] Connect an original graphical fixture to the same process runner after the host gate passes.
+- [x] Build the original indexed, textured scene and validate the native Windows WARP reference.
+- [ ] Route the graphical PE's guest window, D3D11 and DXGI calls to the existing DXMT device and Metal surface.
+- [ ] Validate the graphical PE, guest controller and audio, and sustained frame pacing on iPhone 13.
 
 - [x] Map the archived private executable audit to the tested capabilities in the [readiness matrix](docs/EXECUTABLE_AUDIT.md).
 - [x] Compare one isolated bounded indexed load with native Windows x64 and ARM64 emulation.
