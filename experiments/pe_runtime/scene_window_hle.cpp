@@ -85,7 +85,7 @@ HLE64("user32.dll", RegisterClassW, 1) {
     window.class_name = name;
     window.procedure = procedure;
     window.instance = instance;
-    StaticProcessLog("PL_WINDOW class_registered %llx\\n", (unsigned long long)procedure);
+    StaticProcessLog("PL_WINDOW class_registered %llx\n", (unsigned long long)procedure);
     return class_atom;
 }
 
@@ -119,7 +119,7 @@ HLE64("user32.dll", CreateWindowExW, 12) {
     }
     window.handle = handle.address;
     handle.address = 0;
-    StaticProcessLog("PL_WINDOW created %llx\\n", (unsigned long long)window.handle);
+    StaticProcessLog("PL_WINDOW created %llx\n", (unsigned long long)window.handle);
     return window.handle;
 }
 

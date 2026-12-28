@@ -181,6 +181,9 @@ def main():
             parser.error("--runner requires --reference")
         result = run_lifted(args.reference.resolve(), args.out.resolve(), args.runner.resolve())
         (args.out / "guest.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
+        for gate in ("original_entry_executed", "asset_checksum_verified", "guest_window_created"):
+            if not result[gate]:
+                raise ValueError(f"the linked graphical guest failed {gate}")
     elif args.reference:
         if not args.lifter or not args.source:
             parser.error("--reference requires --lifter and --source")
