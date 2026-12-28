@@ -1,5 +1,7 @@
 # Full Graphical PE — First Frame
 
+The first sideload IPA was built on GitHub Actions at `563487b`. The hosted Windows reference and both Linux linked-runtime checks passed. The downloaded ARM64 IPA passed archive validation and contained all eight files from the exact Windows fixture artifact. [Hosted build and artifacts](https://github.com/SuperGumka/pocketleague-ios/actions/runs/52382848663)
+
 Download `PocketLeague-Graphical-PE-IPA` from the [graphical PE workflow](https://github.com/SuperGumka/pocketleague-ios/actions/workflows/graphical-pe.yml), extract the IPA, and sideload it from Windows using the same workflow as earlier PocketLeague diagnostics. Open **PocketLeague Scene**. Start an iPhone screen recording before tapping **Run 12-frame reference**. Save the report after the run with **Share report**. The report and the visible app include a matching run ID. The 12-frame run can finish quickly, so a recording helps capture the rendered frames and the counter. If the run reports an error, the JSON includes the reached gate and trace.
 
 Relaunch the app to test **Run 10-second scene**. Record the two textured rotating cubes and the advancing draw and display counters. Save that run's report separately. The Stop button requests an early exit from the guest loop. Backgrounding or serious thermal pressure stops an active run.
