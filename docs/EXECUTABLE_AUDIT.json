@@ -3,6 +3,11 @@
   "source_revision": "d2f43f7458794c269fab0fb319bc78f104f19e73",
   "scope": "Local Epic Games PC executable and working tree synthetic fixture",
   "launch_attempted": false,
+  "experimental_graphical_fixture": {
+    "native_windows": "WARP ran 12 reference frames with 24 indexed draws, a checked scene pixel, and worker-loaded external assets.",
+    "linked_linux": "The original graphical entry executed and the worker's asset checksum matched the native reference before the first unsupported Win32 call.",
+    "physical_iphone": "Integrated graphical execution and sustained performance are pending."
+  },
   "experimental_x86recomp_process": {
     "upstream_revision": "1c90fe3a5dad37d0cca551fc9c8ab66a106ede1e",
     "scope": "Original compiler-produced Windows x64 EXE and DLL",

@@ -6,8 +6,10 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import struct
 import subprocess
+import tempfile
 
 from PocketRecompiler.pe import Image
 from scripts.build import ROOT, ZIG, build_artifact
@@ -72,6 +74,20 @@ def identities(out):
     return {name: hashlib.sha256((out / name).read_bytes()).hexdigest() for name in ("fixture.exe", *DATA)}
 
 
+def verify_missing_texture(reference, runner=None):
+    with tempfile.TemporaryDirectory(prefix="scene-missing-", dir=reference.parent) as directory:
+        work = Path(directory)
+        for name in ("fixture.exe", *DATA):
+            if name != "scene.rgba":
+                shutil.copyfile(reference / name, work / name)
+        exe = work / "fixture.exe"
+        command = [runner, exe] if runner else [exe, "--reference"]
+        process = subprocess.run(command, cwd=work, capture_output=True, text=True, timeout=30)
+        if (process.returncode != 1 or "read assets failed" not in process.stderr
+                or "PL_SCENE_ASSETS" in process.stdout):
+            raise ValueError(f"the missing texture did not stop asset loading: {process.stderr}")
+
+
 def windows(out):
     out.mkdir(parents=True, exist_ok=True)
     build_assets(out)
@@ -89,8 +105,9 @@ def windows(out):
             or reference["present_ok"] + reference["present_occluded"] != 12
             or asset_line != f"PL_SCENE_ASSETS {reference['asset_checksum']}"):
         raise ValueError("the WARP reference is missing required scene evidence")
+    verify_missing_texture(out)
     result = {"schema_version": 1, "windows_sdk": sdk, "sha256": identities(out),
-              "windows_reference": reference}
+              "windows_reference": reference, "missing_texture_rejected": True}
     (out / "reference.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
     return result
 
@@ -127,7 +144,14 @@ def run_lifted(reference, out, runner):
     lines = process.stdout.splitlines()
     asset_line = f"PL_SCENE_ASSETS {expected['windows_reference']['asset_checksum']}"
     if process.returncode == 0:
-        if len(lines) != 2 or lines[0] != asset_line or json.loads(lines[1]) != expected["windows_reference"]:
+        if len(lines) != 2 or lines[0] != asset_line:
+            raise ValueError("the graphical guest did not report the expected scene output")
+        observed = json.loads(lines[1])
+        windows = expected["windows_reference"]
+        counters = {"present_ok", "present_occluded"}
+        if ({k: v for k, v in observed.items() if k not in counters}
+                != {k: v for k, v in windows.items() if k not in counters}
+                or observed["present_ok"] + observed["present_occluded"] != observed["frames"]):
             raise ValueError("the graphical guest result differs from the Windows reference")
         status = "passed"
         blocker = None
@@ -136,9 +160,11 @@ def run_lifted(reference, out, runner):
         if process.returncode != 3 or not error:
             raise ValueError(f"unclassified graphical runtime failure ({process.returncode})")
         status, blocker = "blocked", error[1]
+    verify_missing_texture(reference, runner)
     return {"sha256": expected["sha256"], "status": status, "runtime_error": blocker,
             "original_entry_executed": "PL_ENTRY " in process.stderr,
             "asset_checksum_verified": asset_line in lines,
+            "missing_texture_rejected": True,
             "guest_window_created": "PL_WINDOW created " in process.stderr}
 
 

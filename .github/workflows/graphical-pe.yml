@@ -41,7 +41,11 @@ jobs:
           if-no-files-found: error
   linked-scene:
     needs: windows-scene
-    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -81,7 +85,7 @@ jobs:
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         if: always()
         with:
-          name: PocketLeague-linked-scene-evidence
+          name: PocketLeague-linked-scene-evidence-${{ matrix.runner }}
           path: |
             out/scene-offline/offline.json
             out/scene-offline/generated/lift_report.txt

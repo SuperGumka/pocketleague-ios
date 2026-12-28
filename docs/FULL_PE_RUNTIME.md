@@ -1,6 +1,6 @@
 # Full PE runtime integration
 
-The evaluation builds an original Windows process and independent DLL, runs them under the native Windows loader as the reference, and submits the same source-built modules to the pinned x86recomp lifter. An experimental runtime profile uses the generated dispatch table with the original PE entry. Signed iOS integration remains open.
+The evaluation builds an original Windows process and independent DLL, runs them under the native Windows loader as the reference, and submits the same source-built modules to the pinned x86recomp lifter. The compact profile ran the original PE entry on iPhone 13 and passed the normal and controlled failure modes. The [graphical PE milestone](FULL_GRAPHICAL_PE_EXECUTION.md) uses the same compact runtime.
 
 ## Experimental host process profile
 

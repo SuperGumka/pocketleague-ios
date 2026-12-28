@@ -6,6 +6,8 @@ The small CMake project under `experiments/pe_runtime/upstream` builds the upstr
 
 The follow-up workflow passes the Windows job's three original binaries and JSON report to Linux and Apple. The `--reference PATH` mode checks every image hash and the expected Windows results before lifting. This avoids comparing independently linked binaries across hosts.
 
+The [graphical PE workflow](FULL_GRAPHICAL_PE_EXECUTION.md) hashes the WARP reference EXE and external assets, lifts the exact EXE into the compact layout, and executes its linked entry through the runtime. Its report records worker asset verification, window creation and the first reached unsupported call.
+
 | Environment | Result |
 | --- | --- |
 | Local Windows 10 x64, Python 3.12.10, Zig 0.15.2 | Original EXE plus independent DLL completed under the native Windows loader. Result was sum 94 and score 47. The separate compiler-produced control returned 42 and lifted with PocketRecompiler. |
