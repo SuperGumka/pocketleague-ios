@@ -1,6 +1,6 @@
 # Status
 
-The integrated graphical IPA built on GitHub Actions and passed package validation. It adds guest XInput and WinMM, the Windows close-message path, restart diagnostics and configurable A15 benchmarks. Physical acceptance of these modes awaits device reports and recordings. [Integrated runtime](docs/INTEGRATED_RUNTIME.md), [Hosted IPA](https://github.com/SuperGumka/pocketleague-ios/actions/runs/52392198230/artifacts/18092972438)
+The iPhone 13 integrated report and recording verified controller-driven guest camera motion and five guest-triggered clicks during rendering. The separate stress report passed ten graphical guest restarts in the same app session. Further controller coverage, lifecycle recovery, and sustained benchmarks await device evidence. [Integrated results](docs/INTEGRATED_RUNTIME.md), [Hosted IPA](https://github.com/SuperGumka/pocketleague-ios/actions/runs/52392198230/artifacts/18092972438)
 
 The first iPhone 13 report matched the expected Windows fixture hashes and failed before the PE entry when the app tried to reserve guest address space. The replacement layout rebases both images into a 256 MiB arena. Ubuntu matched sum 94 and all 24 Windows loader events in that layout, and both controlled failure paths passed. [Compact runtime checks](https://github.com/SuperGumka/pocketleague-ios/actions/runs/52324164454), [Full PE runtime evaluation](docs/FULL_PE_RUNTIME.md)
 

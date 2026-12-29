@@ -99,6 +99,8 @@ The requested 60 Hz cadence was not reached: completed-frame throughput was abou
 For a frame CSV capture, `python -m scripts.summarize_frames private/run.csv` calculates throughput and percentiles. Use `frame_ms` per frame and optional `cpu_ms`, `gpu_ms`, `footprint_bytes`, `metal_bytes` and `thermal_state` columns.
 ## Graphical PE first-frame instrumentation
 
+The integrated interactive run recorded 329 positive Metal display callbacks in 5.62 seconds and a sampled peak process footprint of 70.86 MiB. The ten-run graphical restart test sampled a 75.35 MiB peak. Post-run footprint moved from 20.08 MiB after the first restart to 20.28 MiB after the tenth. These runs cover interactive operation and short restart behavior. [Device results](docs/INTEGRATED_RUNTIME.md), [Restart evidence](docs/RUNTIME_RESTART_VALIDATION.md)
+
 The [A15 sustained benchmark](docs/A15_SUSTAINED_PERFORMANCE.md) adds configurable duration, resolution, frame targets, and display-interval statistics. The longer physical tests are pending.
 
 On iPhone 13 running iOS 27.3, the 640 × 360 reference recorded a first accepted Present at 31.8 ms and its first positive Metal display callback at 134.2 ms. Peak sampled process footprint was 64.1 MiB. The continuous run recorded 605 accepted Presents and 602 display callbacks over 10.10 seconds of app elapsed time, approximately 59.6 callbacks per second. Its first display callback arrived at 103.9 ms and peak sampled footprint was 63.5 MiB. The reference and continuous runs spent 0.205 ms and 0.411 ms, respectively, in synchronous shader creation calls. Deferred Metal pipeline compilation and frame interval percentiles remain unmeasured. [First-frame diagnostic](docs/FIRST_GRAPHICAL_FRAME.md)

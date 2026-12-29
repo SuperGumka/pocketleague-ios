@@ -28,8 +28,10 @@
 - [x] Run its translated PE on Linux x64 and ARM64 through asset loading, guest window creation and D3D11 request validation.
 - [x] Implement the graphical PE's guest window binding and D3D11/DXGI calls through the existing DXMT device and Metal surface.
 - [x] Verify the 12-frame reference and 10-second scene on iPhone 13 with matching reports and visual evidence.
-- [ ] Verify controller-driven camera input and guest audio while the graphical PE renders.
-- [ ] Measure frame intervals and thermal behavior over longer runs, and test repeated execution within one launch.
+- [x] Verify controller-driven guest camera input and guest audio during rendering on iPhone 13.
+- [x] Verify ten graphical executions within one launch on iPhone 13.
+- [ ] Verify remaining exposed controller controls and controller disconnect and reconnect during the same guest run.
+- [ ] Verify lifecycle recovery, longer frame pacing and thermal behavior, and 100 graphical restarts.
 
 Run the [integrated diagnostics](docs/INTEGRATED_RUNTIME.md) and review the [compatibility gaps](docs/REMAINING_COMPATIBILITY_GAPS.md) before extending fixture coverage.
 

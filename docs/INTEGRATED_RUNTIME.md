@@ -1,6 +1,12 @@
 # Integrated graphical runtime
 
-Build `098bc44` passed hosted Windows WARP, Linux x64 and Linux ARM64 checks and produced an ARM64 iPhoneOS IPA on the `macos-26` runner with Xcode 26.6. Package verification matched the compiled guest entry, all embedded asset hashes, and the 32 MiB streaming fixture. The new interactive, restart, lifecycle and sustained modes await physical iPhone evidence. [Download the verified integrated IPA](https://github.com/SuperGumka/pocketleague-ios/actions/runs/52392198230/artifacts/18092972438)
+Build `098bc44` passed hosted Windows WARP, Linux x64 and Linux ARM64 checks and produced an ARM64 iPhoneOS IPA on the `macos-26` runner with Xcode 26.6. Package verification matched the compiled guest entry, all embedded asset hashes, and the 32 MiB streaming fixture. [Download the verified integrated IPA](https://github.com/SuperGumka/pocketleague-ios/actions/runs/52392198230/artifacts/18092972438)
+
+## iPhone 13 results
+
+On iOS 27.3, the interactive run recorded 221 guest camera updates, 332 accepted Presents, and 329 positive Metal display callbacks. The guest observed press and release for A, B, X and Y, plus both axes of the left stick. The video shows the matching run and camera movement from 0:46 to 0:51. The audio track contains five instances of the IPA's original PCM click, matching the five guest submissions and completions in the report. The guest stopped normally with exit code 0 and no forced COM releases. Right-stick axes, D-pad, shoulders, triggers, and controller disconnect/reconnect within a running guest have no confirming samples in that report.
+
+The separate on-device stress report passed all ten in-app restarts. Lifecycle recovery and sustained benchmarks still await device reports. [Restart results](RUNTIME_RESTART_VALIDATION.md)
 
 PocketLeague Scene runs the same original x64 Windows fixture through statically linked x86recomp code and the existing DXMT-to-Metal surface. The interactive mode polls XInput using the selected iOS extended gamepad in slot 0. The guest applies its dead zone and moves the camera from the left stick. The right stick offsets the blue cube. The guest's A-button press sends the original mono PCM from `scene.pcm` to WinMM.
 
