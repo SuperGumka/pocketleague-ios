@@ -13,31 +13,37 @@ PROCESS = ROOT / "experiments/pe_runtime"
 REGISTRATION = re.compile(r'^\s*HLE(64|_NAMED|_NAMED_X)?\(\s*"([^"]+)"\s*,\s*(?:"([^"]+)"|(\w+))', re.M)
 COM = re.compile(r'^METHOD\((\w+)\)', re.M)
 HOST_CASE = "fixture_app.cpp, native Windows service differential"
+LINKED_CASE = "fixture_app.cpp, linked Linux x64 and ARM64 service differential"
 IPHONE_GRAPHICS = "graphical PE on iPhone 13, build 098bc44"
 
 
 def annotations():
     rows = {}
 
-    def add(dll, exports, arguments, result, limits, tests, host, arm64, iphone, status="bounded_implementation"):
+    def add(dll, exports, arguments, result, limits, tests, host, arm64, iphone,
+            status="bounded_implementation", *, untested=()):
         for name in exports.split():
-            rows[dll, name] = (status, arguments, result, limits, tests, host, arm64, iphone)
+            evidence = ([], "not_claimed", "not_claimed", "not_claimed") if name in untested else (tests, host, arm64, iphone)
+            rows[dll, name] = (status, arguments, result, limits, *evidence)
 
-    add("kernel32.dll", "GetModuleHandleA GetModuleHandleW GetModuleHandleExW GetModuleFileNameW LoadLibraryExW FreeLibrary GetProcAddress",
+    add("kernel32.dll", "GetModuleHandleA GetModuleHandleW GetModuleHandleExW GetModuleFileNameW LoadLibraryExW LoadLibraryW FreeLibrary GetProcAddress",
         "Packaged module names, ordinals, guest code addresses and the supported flags for each entry point",
         "Live handles or linked callable guest addresses, with Win32 failure and buffer-size results",
         "The late-loader may attach a signed independent DLL without static TLS. Delay imports, late packaged dependencies and arbitrary DLL discovery remain open.",
-        [HOST_CASE, "fixture.dll named and ordinal lookup, reference balancing and negative cases"], "native_oracle_passed", "pending_linked_run", "earlier_startup_profile_only")
+        [HOST_CASE, LINKED_CASE, "fixture.dll named and ordinal lookup, reference balancing and negative cases"],
+        "windows_and_linked_linux_passed", "linked_linux_passed", "pending", untested=("GetModuleHandleA",))
     add("kernel32.dll", "VirtualAlloc VirtualFree VirtualProtect VirtualQuery HeapCreate HeapDestroy HeapAlloc HeapReAlloc HeapFree HeapSize GetProcessHeap",
         "Guest reservations and addresses, private page flags, and existing heap handles",
         "Guest addresses, sizes, prior protection or Win32 failure",
         "4 KiB guest bookkeeping and a compact arena. Guard/write-copy page flags and general mapped-section coverage remain open.",
-        [HOST_CASE, "original graphical streaming and memory check"], "native_oracle_passed", "prior_streaming_subset_passed", "prior_basic_allocation_only")
+        [HOST_CASE, LINKED_CASE, "original graphical streaming and memory check"], "windows_and_linked_linux_passed",
+        "linked_linux_passed", "prior_basic_allocation_only", untested=("HeapReAlloc",))
     add("kernel32.dll", "GetLastError SetLastError GetCommandLineA GetCommandLineW GetCurrentProcessId GetCurrentThreadId GetEnvironmentVariableA GetEnvironmentVariableW SetEnvironmentVariableA SetEnvironmentVariableW GetCurrentDirectoryW SetCurrentDirectoryW GetFullPathNameW GetTickCount64",
         "x64 TEB error, command-line pointers, environment names and buffers, and mapped directory paths",
         "Win32 error, identifier, string length or guest pointer as appropriate",
         "The current narrow path/environment model uses Windows-1252; general Unicode environment and paths remain open.",
-        [HOST_CASE], "native_oracle_passed", "pending_linked_run", "earlier_process_subset_only")
+        [HOST_CASE, LINKED_CASE], "windows_and_linked_linux_passed", "linked_linux_passed", "earlier_process_subset_only",
+        untested=("SetEnvironmentVariableA", "SetLastError"))
     add("kernel32.dll", "CreateThread GetExitCodeThread WaitForSingleObject CreateEventW SetEvent CloseHandle",
         "Linked guest callback or bounded kernel handles",
         "A real native worker, guest exit status or Win32 wait result",
@@ -47,17 +53,23 @@ def annotations():
         "Aligned guest INIT_ONCE, linked callbacks and waitable guest handles",
         "One published success, retry after callback failure, or the applicable Win32 synchronization result",
         "Advanced INIT_ONCE flags, lock-abandonment and broader named object lifetime still require tests.",
-        [HOST_CASE], "native_oracle_passed", "pending_linked_run", "pending")
+        [HOST_CASE, LINKED_CASE], "windows_and_linked_linux_passed", "linked_linux_passed", "pending")
     add("kernel32.dll", "RtlCaptureContext RtlLookupFunctionEntry RtlVirtualUnwind",
         "Win64 CONTEXT and validated runtime function table entries",
         "Captured guest context, matching image table entry or one metadata-driven unwind",
         "ContextPointers output and asynchronous hardware exceptions remain open.",
-        [HOST_CASE], "native_oracle_passed", "pending_linked_run", "earlier_unwind_subset_only")
+        [HOST_CASE, LINKED_CASE], "windows_and_linked_linux_passed", "linked_linux_passed", "earlier_unwind_subset_only")
+    for name in ("RtlCaptureContext", "RtlLookupFunctionEntry", "RtlVirtualUnwind"):
+        rows["ntdll.dll", name] = rows["kernel32.dll", name]
     add("kernel32.dll", "RaiseException", "Exception code, flags and up to 15 readable guest parameters", "Dispatches through the existing guest SEH machinery",
         "The fixture exercises one explicit software exception and a constant filter. Broader C/C++ dispatch and host-fault translation remain open.",
-        [HOST_CASE], "native_oracle_passed", "pending_linked_run", "pending")
+        [HOST_CASE, LINKED_CASE], "windows_and_linked_linux_passed", "linked_linux_passed", "pending")
+    add("api-ms-win-crt-private-l1-1-0.dll", "__C_specific_handler",
+        "Win64 exception record, frame address, context and dispatcher context", "Continues the guest C exception search or transfers to the handler",
+        "The fixture checks the import alias, constant filter and landing target.",
+        [HOST_CASE, LINKED_CASE], "windows_and_linked_linux_passed", "linked_linux_passed", "pending")
     add("ucrtbase.dll", "wcscmp", "Readable, terminated UTF-16 guest strings", "Signed lexicographic comparison result",
-        "Code-unit comparison. This operation does not perform Unicode collation.", [HOST_CASE], "native_oracle_passed", "pending_linked_run", "pending")
+        "Unsigned UTF-16 code-unit ordering.", [HOST_CASE, LINKED_CASE], "windows_and_linked_linux_passed", "linked_linux_passed", "pending")
     add("xinput9_1_0.dll", "XInputGetState XInputGetCapabilities", "Controller slots 0–3 and exact writable guest output structures",
         "Populates slot 0 from GameController and returns disconnected for other valid slots",
         "iOS extended gamepad only. Vibration and remaining physical controls unverified.", [IPHONE_GRAPHICS], "not_claimed", "passed_on_iphone", "passed")
@@ -104,6 +116,13 @@ def generate(runtime):
                                  arguments="Typed Win64 vtable slot and validated guest addresses for the fixture profile",
                                  returns="DXMT operation or explicit bridge error", limitations="Coverage depends on the interface and reached scene operations.",
                                  tests=[IPHONE_GRAPHICS], verification=dict(host="abi_layout_checked", arm64="fixture_path_only", iphone="fixture_path_only")))
+    resolver = runtime / "hle/hle.cpp"
+    resolver_source = resolver.read_text(encoding="utf-8")
+    for dll, names in {"ntdll.dll": "RtlCaptureContext RtlLookupFunctionEntry RtlVirtualUnwind",
+                       "api-ms-win-crt-private-l1-1-0.dll": "__C_specific_handler"}.items():
+        for name in names.split():
+            line = next(number for number, line in enumerate(resolver_source.splitlines(), 1) if f'name == "{name}"' in line)
+            rows.append(record(dll, name, f"upstream_overlay/hle/hle.cpp:{line}", "resolved_import_alias", audited))
     gaps = {
         "kernel32.dll": "GetSystemTimePreciseAsFileTime GetLogicalProcessorInformationEx GetNativeSystemInfo FlsAlloc FlsFree FlsGetValue FlsSetValue SleepEx",
         "advapi32.dll": "RegOpenKeyExW RegCreateKeyExW RegQueryValueExW RegSetValueExW RegCloseKey RegEnumKeyExW RegEnumValueW RegDeleteValueW RegDeleteKeyW",

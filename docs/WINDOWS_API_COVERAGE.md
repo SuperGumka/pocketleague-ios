@@ -1,6 +1,6 @@
 # Windows API coverage
 
-The [machine-readable inventory](WINDOWS_API_COVERAGE.json) covers the compact CMake target and graphical HLE dispatch. It records exported names, patched implementation locations, argument and return semantics where reviewed, known limitations, and separate host, ARM64 and iPhone evidence. It includes a list of requested services missing from that target. Win64 registration indicates a callable ABI entry; only a reviewed behavior or test establishes coverage.
+The [machine-readable inventory](WINDOWS_API_COVERAGE.json) covers the compact CMake target and graphical HLE dispatch. It records exported names, patched implementation locations, argument and return semantics where reviewed, known limitations, and separate host, ARM64 and iPhone evidence. It includes a list of requested services missing from that target. API coverage is tied to the behavior reviewed or exercised by a test.
 
 Regenerate against a clean pinned x86recomp checkout after applying the PocketLeague overlays.
 
