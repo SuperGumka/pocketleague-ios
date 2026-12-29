@@ -73,7 +73,7 @@ HLE64("kernel32.dll", CreateMutexW, 3) { return CreateGuestMutex(c, true); }
     for (uint32_t i = 0; i < n; i++)""")
     replace("hle/hle.cpp", "  if (gaddr data = DataAddress(n, name)) return data;", """  if (n == "ntdll.dll" && (name == "RtlCaptureContext" || name == "RtlLookupFunctionEntry" || name == "RtlVirtualUnwind"))
     n = "kernel32.dll";
-  if (n == "ntdll.dll" && name == "__C_specific_handler") n = "vcruntime140.dll";
+  if ((n == "ntdll.dll" || n == "ucrtbase.dll") && name == "__C_specific_handler") n = "vcruntime140.dll";
   if (gaddr data = DataAddress(n, name)) return data;""")
     replace("hle/ucrt.cpp", 'HLE64("ucrtbase.dll", iscntrl, kCdecl)', """HLE64("ucrtbase.dll", wcscmp, kCdecl) {
   gaddr left = Arg(c, 0), right = Arg(c, 1);

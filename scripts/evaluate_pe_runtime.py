@@ -167,6 +167,7 @@ def write_symbols(directory, image):
     callbacks = dict.fromkeys(tls_callback_rvas(image))
     rows = ["entry"]
     rows.extend(f"{image.image_base + callback:x}" for callback in callbacks)
+    rows.extend(f"{image.image_base + target:x}" for target in c_scope_entries(image) if target not in callbacks)
     (directory / "functions.tsv").write_text("\n".join(rows) + "\n", encoding="ascii")
     rows = ["va\ttype\tordinal\tname"]
     rva, size = image.directories.get("export", (0, 0))
@@ -198,6 +199,63 @@ def write_symbols(directory, image):
             if target and not rva <= target < rva + size and executable_target(image, target):
                 rows.append(f"{image.image_base + target:x}\tfunc\t{ordinal + slot}\tordinal_{ordinal + slot}")
     (directory / "exports.tsv").write_text("\n".join(rows) + "\n", encoding="ascii")
+
+
+def c_scope_entries(image):
+    """Recover executable C SEH targets only for recognized language-handler imports."""
+    def c_string(rva):
+        off, left = image.backing(rva)
+        value, end, _ = image.read(off, min(left, 256)).partition(b"\0")
+        return value if end else b""
+
+    handler_slots = set()
+    imports, import_size = image.directories.get("import", (0, 0))
+    for offset in range(0, import_size - 19, 20):
+        lookup, _, _, name, iat = struct.unpack("<5I", image.at_rva(imports + offset, 20))
+        if not name:
+            break
+        module = c_string(name).lower()
+        if module not in {b"ntdll.dll", b"ucrtbase.dll", b"vcruntime140.dll"} and not module.startswith(b"api-ms-win-crt-"):
+            continue
+        _, left = image.backing(lookup or iat)
+        for index in range(left // 8):
+            target, = struct.unpack("<Q", image.at_rva((lookup or iat) + index * 8, 8))
+            if not target:
+                break
+            if not target >> 63 and c_string(target + 2) == b"__C_specific_handler":
+                handler_slots.add(iat + index * 8)
+    if not handler_slots:
+        return []
+
+    exception, exception_size = image.directories.get("exception", (0, 0))
+    entries = set()
+    for offset in range(0, exception_size - 11, 12):
+        begin, end, unwind = struct.unpack("<III", image.at_rva(exception + offset, 12))
+        if not begin or unwind & 1:
+            continue
+        flags, _, codes, _ = image.at_rva(unwind, 4)
+        if not (flags >> 3) & 3:
+            continue
+        trailer = unwind + 4 + ((codes + 1) & ~1) * 2
+        handler, = struct.unpack("<I", image.at_rva(trailer, 4))
+        if not executable_target(image, handler):
+            continue
+        thunk = image.at_rva(handler, 6)
+        if thunk[:2] != b"\xff\x25" or handler + 6 + struct.unpack("<i", thunk[2:])[0] not in handler_slots:
+            continue
+        count, = struct.unpack("<I", image.at_rva(trailer + 4, 4))
+        if count > 4096:
+            raise ValueError("unsupported C exception scope-table size")
+        for index in range(count):
+            low, high, filter_rva, target = struct.unpack("<4I", image.at_rva(trailer + 8 + index * 16, 16))
+            if not begin <= low < high <= end or (target and not begin <= target < end):
+                raise ValueError("invalid C exception scope interval")
+            for entry in (filter_rva, target):
+                if entry > 1:
+                    if not executable_target(image, entry):
+                        raise ValueError("non-executable C exception target")
+                    entries.add(entry)
+    return sorted(entries)
 
 
 def emit(backend, leaf, output, tool=None, source=None, modules=(), *, compact=False, whole_image=False):
