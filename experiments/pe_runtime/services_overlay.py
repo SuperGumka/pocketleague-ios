@@ -195,6 +195,57 @@ gaddr ProcAddress(gaddr hmodule, const std::string& name) {""")
   if (!g_heaps.erase(Arg(c, 0))) { SetLastError(kErrorInvalidHandle); return 0; }
   return 1;""")
     replace("hle/kernel32.cpp", '  return h ? h->Size(Arg(c, 2)) : 0xFFFFFFFF;', '  return h ? h->Size(Arg(c, 2)) : HandleRet(0xFFFFFFFF);')
+    replace("hle/kernel32.cpp", 'HLE("kernel32.dll", GetTickCount, 0) { return TickCount(); }', """HLE64("kernel32.dll", GetTickCount, 0) { return TickCount(); }
+HLE64("kernel32.dll", GetTickCount64, 0) { return PerfCounter() / 10000; }""")
+    replace("hle/kernel32_file.cpp", 'HLE("kernel32.dll", GetCurrentDirectoryA, 2) {', """uint64_t CopyPathW(const std::u16string& path, gaddr buffer, uint32_t capacity) {
+  if (capacity <= path.size()) return path.size() + 1;
+  const size_t bytes = path.size() * 2;
+  if (!GuestRange(buffer, bytes + 2, Prot::W)) { SetLastError(kErrorInvalidParameter); return 0; }
+  std::memcpy(GPtr(buffer), path.data(), bytes);
+  Wr16(buffer + bytes, 0);
+  return path.size();
+}
+
+HLE64("kernel32.dll", GetCurrentDirectoryW, 2) {
+  return CopyPathW(Widen(GuestCurrentDir()), Arg(c, 1), Arg(c, 0));
+}
+
+HLE64("kernel32.dll", SetCurrentDirectoryW, 1) {
+  if (!Arg(c, 0)) { SetLastError(kErrorInvalidParameter); return 0; }
+  const auto name = WidePath(Arg(c, 0));
+  if (name.empty()) { SetLastError(kErrorPathNotFound); return 0; }
+  const auto guest = AbsGuest(name);
+  struct stat info{};
+  if (stat(HostPath(guest).c_str(), &info) != 0 || !S_ISDIR(info.st_mode)) {
+    SetLastError(kErrorPathNotFound);
+    return 0;
+  }
+  std::lock_guard<std::mutex> lock(g_cwd_mu);
+  g_cwd = guest;
+  return 1;
+}
+
+HLE64("kernel32.dll", GetFullPathNameW, 4) {
+  const gaddr buffer = Arg(c, 2), file_part = Arg(c, 3);
+  if (!Arg(c, 0) || (file_part && !GuestRange(file_part, 8, Prot::W))) { SetLastError(kErrorInvalidParameter); return 0; }
+  const auto name = WidePath(Arg(c, 0));
+  if (name.empty()) { SetLastError(kErrorInvalidParameter); return 0; }
+  auto full = Widen(AbsGuest(name));
+  if (!full.empty() && (name.back() == '/' || name.back() == '\\\\') && full.back() != u'\\\\') full.push_back(u'\\\\');
+  const auto count = CopyPathW(full, buffer, Arg(c, 1));
+  if (count && count == full.size() && file_part) {
+    const auto slash = full.find_last_of(u'\\\\');
+    Wr64(file_part, slash == std::u16string::npos || slash + 1 == full.size() ? 0 : buffer + 2 * (slash + 1));
+  }
+  return count;
+}
+
+HLE64("kernel32.dll", GetTempPathW, 2) {
+  MakeDirs(UserDataRoot() + "/TEMP");
+  return CopyPathW(u"C:\\\\TEMP\\\\", Arg(c, 1), Arg(c, 0));
+}
+
+HLE("kernel32.dll", GetCurrentDirectoryA, 2) {""")
     apply_virtual_memory(replace)
 
 

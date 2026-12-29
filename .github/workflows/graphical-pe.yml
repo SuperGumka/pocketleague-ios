@@ -28,6 +28,8 @@ on:
       - 'experiments/pe_runtime/restart_overlay.py'
       - 'experiments/pe_runtime/services_overlay.py'
       - 'experiments/pe_runtime/image_overlay.py'
+      - 'experiments/pe_runtime/thread_overlay.py'
+      - 'experiments/pe_runtime/diagnostics_overlay.py'
       - 'experiments/pe_runtime/process_core/**'
       - 'scripts/evaluate_graphical_pe.py'
       - 'scripts/evaluate_pe_runtime.py'

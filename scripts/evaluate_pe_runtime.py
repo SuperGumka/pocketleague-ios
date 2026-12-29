@@ -53,7 +53,7 @@ def build_fixtures(out):
     ], check=True, timeout=180)
     app = out / "fixture.exe"
     build_artifact(app, [FIXTURES / "fixture_app.cpp", library], [
-        *ZIG, "c++", *target, "-fno-emulated-tls", FIXTURES / "fixture_app.cpp", library, "-o", "{output}",
+        *ZIG, "c++", *target, "-fno-emulated-tls", FIXTURES / "fixture_app.cpp", library, "-lntdll", "-o", "{output}",
     ])
     return leaf, app, dll
 

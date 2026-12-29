@@ -141,6 +141,24 @@ def main():
     print("Complete host process, lifecycle, result 94, and controlled failures passed")
     if not args.restart_stress:
         return
+    fixture = (args.reference / "fixture.exe").resolve()
+    valid = subprocess.run([args.runner.resolve(), fixture, "validate-image"], text=True, capture_output=True, timeout=30)
+    if valid.returncode or "PL_IMAGE validated" not in valid.stderr:
+        raise ValueError(f"PE validator rejected the original fixture: {valid.stderr}")
+    data = fixture.read_bytes()
+    pe_offset = int.from_bytes(data[0x3c:0x40], "little")
+    for label, rejected, reason in (
+            ("truncated-header", data[:pe_offset + 8], "truncated PE header"),
+            ("truncated-sections", data[:pe_offset + 24 + int.from_bytes(data[pe_offset + 20:pe_offset + 22], 'little')],
+             "invalid PE optional header or section table"),
+            ("truncated-content", data[:len(data) // 2], "invalid PE section extent")):
+        path = (args.out / f"invalid-{label}.input").resolve()
+        path.write_bytes(rejected)
+        invalid = subprocess.run([args.runner.resolve(), path, "validate-image"], text=True, capture_output=True, timeout=30)
+        path.unlink()
+        if invalid.returncode != 1 or reason not in invalid.stderr:
+            raise ValueError(f"PE validation did not reject {label} and release the mapping: {invalid.stderr}")
+    print("The valid PE mapped and three truncated PE inputs were rejected without leaving committed pages")
     result = subprocess.run([args.runner.resolve(), (args.reference / "fixture.exe").resolve(), "restart-stress"],
                             text=True, capture_output=True, timeout=120)
     (args.out / "restart-stress.trace").write_text(result.stderr, encoding="utf-8")

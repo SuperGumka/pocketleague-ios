@@ -8,6 +8,8 @@ from scripts.evaluate_pe_runtime import UPSTREAM
 from experiments.pe_runtime.restart_overlay import apply_restart
 from experiments.pe_runtime.services_overlay import apply_services
 from experiments.pe_runtime.image_overlay import apply_image
+from experiments.pe_runtime.thread_overlay import apply_threads
+from experiments.pe_runtime.diagnostics_overlay import apply_diagnostics
 
 
 def apply(source):
@@ -436,6 +438,8 @@ HLE64("ucrtbase.dll", fopen, kCdecl)''')
     apply_restart(replace)
     apply_services(replace)
     apply_image(replace)
+    apply_threads(replace)
+    apply_diagnostics(replace)
     cmake = source / "CMakeLists.txt"
     text = cmake.read_text(encoding="utf-8")
     coremath = "include(cmake/coremath.cmake)  # defines target `coremath`"

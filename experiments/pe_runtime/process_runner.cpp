@@ -8,8 +8,21 @@
 int main(int argc, char **argv) {
     if (argc != 3) return 2;
     std::string_view mode = argv[2];
-    if (mode != "normal" && mode != "reject-init" && mode != "reject-thread" && mode != "restart-stress") return 2;
     const auto exe = std::filesystem::absolute(argv[1]);
+    if (mode == "validate-image") {
+        recomp::GuestMemory memory;
+        if (!memory.Reserve(recomp::kArenaBits64)) return 4;
+        recomp::PeImage image;
+        std::string error;
+        const bool ok = image.Load(exe.string(), memory, &error, recomp::kPocketExeBase,
+                                   [](const auto&, const auto&) { return recomp::kThunkBase64; });
+        const uint64_t committed = memory.committed_bytes();
+        const bool released = memory.Release();
+        if (!released || (!ok && committed)) return 4;
+        std::fprintf(stderr, "PL_IMAGE %s%s\n", ok ? "validated" : "rejected: ", error.c_str());
+        return ok ? 0 : 1;
+    }
+    if (mode != "normal" && mode != "reject-init" && mode != "reject-thread" && mode != "restart-stress") return 2;
     recomp::GameConfig config{};
     config.id = "pocketleague-fixture";
     config.guest_dir = "C:\\PocketFixture";

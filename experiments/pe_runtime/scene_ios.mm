@@ -186,6 +186,7 @@ NSDictionary* run(NSString* mode, RenderOptions options, PocketPresentationLayer
     NSDictionary* result = nil;
     NSString* gate = @"guest_entry";
     NSMutableArray* runtimeErrors = [NSMutableArray array];
+    NSMutableOrderedSet* diagnostics = [NSMutableOrderedSet orderedSet];
     for (NSString* line in [trace componentsSeparatedByString:@"\n"]) {
         if ([line hasPrefix:@"PL_ENTRY "]) report[@"guest_entry_executed"] = @YES;
         if ([line hasPrefix:@"PL_WINDOW created "]) report[@"guest_hwnd"] = [line componentsSeparatedByString:@" "].lastObject;
@@ -200,6 +201,11 @@ NSDictionary* run(NSString* mode, RenderOptions options, PocketPresentationLayer
         }
         if ([line hasPrefix:@"PL_GFX HRESULT "] || [line hasPrefix:@"PL_ERROR "] || [line containsString:@"failed (0x"])
             [runtimeErrors addObject:line];
+        if ([line hasPrefix:@"PL_DIAG "]) {
+            NSData* encoded = [[line substringFromIndex:8] dataUsingEncoding:NSUTF8StringEncoding];
+            id event = [NSJSONSerialization JSONObjectWithData:encoded options:0 error:nullptr];
+            if ([event isKindOfClass:NSDictionary.class] && diagnostics.count < 64) [diagnostics addObject:event];
+        }
         if ([line hasPrefix:@"{"] && !result) {
             result = [NSJSONSerialization JSONObjectWithData:[line dataUsingEncoding:NSUTF8StringEncoding]
                                                      options:0 error:nullptr];
@@ -210,6 +216,7 @@ NSDictionary* run(NSString* mode, RenderOptions options, PocketPresentationLayer
     if (stats.clears) gate = @"shaders_and_indexed_draw";
     if (stats.draws) gate = @"present_and_display";
     report[@"runtime_errors"] = runtimeErrors;
+    report[@"runtime_diagnostics"] = diagnostics.array;
     if (runtimeErrors.count && !report[@"error"]) report[@"error"] = runtimeErrors.firstObject;
     report[@"first_failing_gate"] = gate;
     report[@"shader_creation_ms"] = @(stats.shader_us.load() * 0.001);

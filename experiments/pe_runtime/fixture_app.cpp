@@ -81,7 +81,61 @@ static bool process_environment() {
         GetEnvironmentVariableW(L"pocketfixturetemp", value, 6) == 5 && !std::wcscmp(value, L"ready") &&
         GetEnvironmentVariableA("PocketFixtureTemp", narrow, 6) == 5 && narrow[0] == 'r';
     if (!SetEnvironmentVariableW(L"PocketFixtureTemp", nullptr) || !valid) return false;
-    return GetEnvironmentVariableW(L"PocketFixtureTemp", value, 6) == 0 && GetLastError() == ERROR_ENVVAR_NOT_FOUND;
+    if (GetEnvironmentVariableW(L"PocketFixtureTemp", value, 6) != 0 || GetLastError() != ERROR_ENVVAR_NOT_FOUND) return false;
+    wchar_t current[512]{}, full[512]{};
+    wchar_t* file = nullptr;
+    const auto cwd = GetCurrentDirectoryW(512, current);
+    const auto absolute = GetFullPathNameW(L".\\fixture.dll", 512, full, &file);
+    if (!cwd || cwd >= 512 || !absolute || absolute >= 512 || !file ||
+        std::wcscmp(file, L"fixture.dll") || !SetCurrentDirectoryW(L".")) return false;
+    const auto start = GetTickCount64();
+    return GetTickCount64() >= start;
+}
+
+static unsigned once_calls;
+static BOOL CALLBACK initialize_once(PINIT_ONCE, PVOID parameter, PVOID* result) {
+    ++once_calls;
+    if (!parameter) return FALSE;
+    *result = parameter;
+    return TRUE;
+}
+
+static bool synchronization_services() {
+    INIT_ONCE once = INIT_ONCE_STATIC_INIT;
+    alignas(8) unsigned payload = 42;
+    void* output = nullptr;
+    if (InitOnceExecuteOnce(&once, initialize_once, nullptr, &output) || once_calls != 1 ||
+        !InitOnceExecuteOnce(&once, initialize_once, &payload, &output) || output != &payload ||
+        !InitOnceExecuteOnce(&once, initialize_once, nullptr, &output) || output != &payload || once_calls != 2) return false;
+
+    HANDLE mutex = CreateMutexW(nullptr, TRUE, nullptr);
+    HANDLE event = CreateEventW(nullptr, FALSE, TRUE, nullptr);
+    HANDLE semaphore = CreateSemaphoreW(nullptr, 0, 1, nullptr);
+    if (!mutex || !event || !semaphore) return false;
+    const HANDLE wait[] = {event, semaphore};
+    LONG previous = -1;
+    const bool success = WaitForSingleObject(mutex, 0) == WAIT_OBJECT_0 && ReleaseMutex(mutex) && ReleaseMutex(mutex) &&
+        !ReleaseMutex(mutex) && GetLastError() == ERROR_NOT_OWNER &&
+        WaitForSingleObject(event, 0) == WAIT_OBJECT_0 && WaitForSingleObject(event, 0) == WAIT_TIMEOUT &&
+        SetEvent(event) && WaitForMultipleObjects(2, wait, TRUE, 0) == WAIT_TIMEOUT &&
+        ReleaseSemaphore(semaphore, 1, &previous) && previous == 0 && WaitForMultipleObjects(2, wait, TRUE, 0) == WAIT_OBJECT_0 &&
+        WaitForSingleObject(semaphore, 0) == WAIT_TIMEOUT;
+    const bool closed_event = CloseHandle(event), closed_semaphore = CloseHandle(semaphore), closed_mutex = CloseHandle(mutex);
+    return success && closed_event && closed_semaphore && closed_mutex;
+}
+
+static __declspec(noinline) bool unwind_services() {
+    CONTEXT context{};
+    RtlCaptureContext(&context);
+    const auto saved_stack = context.Rsp;
+    const auto saved_pc = context.Rip;
+    DWORD64 base = 0;
+    auto* entry = RtlLookupFunctionEntry(saved_pc, &base, nullptr);
+    if (!entry || !base || !saved_stack || !saved_pc) return false;
+    void* handler_data = nullptr;
+    DWORD64 frame = 0;
+    RtlVirtualUnwind(UNW_FLAG_NHANDLER, base, saved_pc, entry, &context, &handler_data, &frame, nullptr);
+    return context.Rip && context.Rip != saved_pc && context.Rsp > saved_stack && frame >= saved_stack;
 }
 
 int main() {
@@ -123,6 +177,8 @@ int main() {
     if (!module_services()) return 8;
     if (!memory_services()) return 9;
     if (!process_environment()) return 10;
+    if (!synchronization_services()) return 11;
+    if (!unwind_services()) return 12;
     std::puts("{\"constructor\":11,\"dll\":true,\"tls_process\":1,\"tls_thread\":1,"
               "\"main_tls\":13,\"worker_exit\":0,\"sum\":94,\"score\":47}");
     return 0;
