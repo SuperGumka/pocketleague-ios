@@ -39,7 +39,7 @@ jobs:
           python -m scripts.build ios-object
   ios:
     name: Build iPhone IPA
-    runs-on: xcode-27
+    runs-on: macos-26
     timeout-minutes: 30
     env:
       POCKET_PYTHON: python
