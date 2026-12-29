@@ -4,7 +4,9 @@ Build `098bc44` passed hosted Windows WARP, Linux x64 and Linux ARM64 checks and
 
 ## iPhone 13 results
 
-On iOS 27.3, the interactive run recorded 221 guest camera updates, 332 accepted Presents, and 329 positive Metal display callbacks. The guest observed press and release for A, B, X and Y, plus both axes of the left stick. The video shows the matching run and camera movement from 0:46 to 0:51. The audio track contains five instances of the IPA's original PCM click, matching the five guest submissions and completions in the report. The guest stopped normally with exit code 0 and no forced COM releases. Right-stick axes, D-pad, shoulders, triggers, and controller disconnect/reconnect within a running guest have no confirming samples in that report.
+On iOS 27.3, the first interactive run recorded 221 guest camera updates, 332 accepted Presents, and 329 positive Metal display callbacks. The guest observed press and release for A, B, X and Y, plus both axes of the left stick. The video shows the matching run and camera movement from 0:46 to 0:51. The audio track contains five instances of the IPA's original PCM click, matching the five guest submissions and completions in the report. The guest stopped normally with exit code 0 and no forced COM releases.
+
+A follow-up interactive report (`6B8629F8`) on the same IPA recorded one Data Frog X3 disconnect and reconnect during a single guest run. The native adapter recorded two connections and the guest confirmed both through successful XInput capability queries. The guest sampled both axes of both sticks and recorded 481 camera updates, 1,462 accepted Presents, and 1,457 positive Metal display callbacks. It exited normally and reclaimed its arena. The report aggregates input over the full run. D-pad, shoulder, and trigger samples remain open.
 
 The separate on-device stress report passed all ten in-app restarts. Lifecycle recovery and sustained benchmarks still await device reports. [Restart results](RUNTIME_RESTART_VALIDATION.md)
 

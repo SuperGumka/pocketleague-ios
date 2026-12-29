@@ -8,7 +8,7 @@
     "linked_linux": "x64 and ARM64 ran the original entry, matched the worker's asset checksum, rejected a missing texture, created a guest window and verified the D3D11 device and swap-chain request. The request needs a DXMT surface binding.",
     "iphone_diagnostic": "Guest window mapping and static D3D11/DXGI COM dispatch to the pinned DXMT device and Metal surface are implemented for the original fixture.",
     "physical_iphone": "On iPhone 13 with iOS 27.3, both modes passed with matching reports and screen recording. The 12-frame reference completed 24 indexed draws and exactly matched two Windows WARP pixel samples. The 10-second run recorded 605 accepted Presents, 602 Metal display callbacks, and 1210 indexed draws.",
-    "integrated_runtime": "On iPhone 13, the original graphical fixture accepted controller input, visibly moved the guest camera, and played five guest-triggered clicks during rendering. Ten graphical in-app restarts completed and each reclaimed its guest arena. Controller reconnect during a run, lifecycle recovery, and sustained benchmarks await device evidence. The authorized game's requirements remain separate."
+    "integrated_runtime": "On iPhone 13, the original graphical fixture accepted controller input, visibly moved the guest camera, and played five guest-triggered clicks during rendering. A follow-up report confirmed both sticks and controller reconnect in one guest run. Ten graphical in-app restarts completed and each reclaimed its guest arena. Lifecycle recovery and sustained benchmarks await device evidence. The authorized game's requirements remain separate."
   },
   "experimental_x86recomp_process": {
     "upstream_revision": "1c90fe3a5dad37d0cca551fc9c8ab66a106ede1e",

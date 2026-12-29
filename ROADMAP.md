@@ -30,7 +30,8 @@
 - [x] Verify the 12-frame reference and 10-second scene on iPhone 13 with matching reports and visual evidence.
 - [x] Verify controller-driven guest camera input and guest audio during rendering on iPhone 13.
 - [x] Verify ten graphical executions within one launch on iPhone 13.
-- [ ] Verify remaining exposed controller controls and controller disconnect and reconnect during the same guest run.
+- [x] Verify both controller sticks and controller reconnect during the same guest run.
+- [ ] Verify remaining exposed controller controls.
 - [ ] Verify lifecycle recovery, longer frame pacing and thermal behavior, and 100 graphical restarts.
 
 Run the [integrated diagnostics](docs/INTEGRATED_RUNTIME.md) and review the [compatibility gaps](docs/REMAINING_COMPATIBILITY_GAPS.md) before extending fixture coverage.
