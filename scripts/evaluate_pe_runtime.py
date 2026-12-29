@@ -243,6 +243,8 @@ def c_scope_entries(image):
         thunk = image.at_rva(handler, 6)
         if thunk[:2] != b"\xff\x25" or handler + 6 + struct.unpack("<i", thunk[2:])[0] not in handler_slots:
             continue
+        # The guest dispatcher invokes the IAT jump thunk through CallGuest.
+        entries.add(handler)
         count, = struct.unpack("<I", image.at_rva(trailer + 4, 4))
         if count > 4096:
             raise ValueError("unsupported C exception scope-table size")
