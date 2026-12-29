@@ -6,6 +6,8 @@ Native Windows and the linked Linux x64 and ARM64 runtimes passed the expanded c
 
 The synthetic Windows and Ubuntu jobs passed. The hosted iPhone Simulator passed its CPU, signed and indirect AOT, ABI, synthetic process and larger-fixture checks. [Synthetic and simulator CI results](https://github.com/SuperGumka/pocketleague-ios/actions/runs/52439637283)
 
+The graphical workflow passed the Windows reference and linked Linux x64 and ARM64 tests. GitHub built and packaged the graphical IPA for physical ARM64 iPhones. The downloaded bundle matches revision `b04d48d` and the Windows reference assets, including the streaming fixture. It awaits physical testing. [Graphical CI results](https://github.com/SuperGumka/pocketleague-ios/actions/runs/52439546497), [Graphical IPA](https://github.com/SuperGumka/pocketleague-ios/actions/runs/52439546497/artifacts/18111810610)
+
 | Area | This increment | Open work |
 | --- | --- | --- |
 | PE and module loader | Bounds validation, signed export forwarding and name/ordinal lookup, module and filename APIs | Delay imports, late TLS and dependency tests, downstream loader requirements |
