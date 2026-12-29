@@ -1,5 +1,7 @@
 # Integrated graphical runtime
 
+Build `098bc44` passed hosted Windows WARP, Linux x64 and Linux ARM64 checks and produced an ARM64 iPhoneOS IPA on the `macos-26` runner with Xcode 26.6. Package verification matched the compiled guest entry, all embedded asset hashes, and the 32 MiB streaming fixture. The new interactive, restart, lifecycle and sustained modes await physical iPhone evidence. [Download the verified integrated IPA](https://github.com/SuperGumka/pocketleague-ios/actions/runs/52392198230/artifacts/18092972438)
+
 PocketLeague Scene runs the same original x64 Windows fixture through statically linked x86recomp code and the existing DXMT-to-Metal surface. The interactive mode polls XInput using the selected iOS extended gamepad in slot 0. The guest applies its dead zone and moves the camera from the left stick. The right stick offsets the blue cube. The guest's A-button press sends the original mono PCM from `scene.pcm` to WinMM.
 
 The WinMM subset supports one 16-bit mono stream at 16 or 48 kHz and one prepared `WAVEHDR`. Submission copies bounded PCM to a native WAV buffer and schedules `AVAudioPlayer` on the main queue. A ticket identifies the associated playback. The guest worker applies completion or interruption to the guest header. The audio report distinguishes submission, native play acceptance and delegate completion. Simultaneous sounds, looping, volume, and hardware underrun counts are outside this fixture profile.
