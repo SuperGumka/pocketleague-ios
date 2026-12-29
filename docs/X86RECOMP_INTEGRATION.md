@@ -1,5 +1,7 @@
 # Experimental x86recomp backend
 
+The [runtime architecture](WINDOWS_RUNTIME_ARCHITECTURE.md) and [API inventory](WINDOWS_API_COVERAGE.md) document which parts of the pinned runtime and overlays are used in the compact profile.
+
 `python -m scripts.evaluate_pe_runtime` selects the existing PocketRecompiler path for a compiler-produced control PE. Use `--backend x86recomp --source PATH --lifter PATH` for the pinned upstream offline tool. The experiment builds only from the original files in `experiments/pe_runtime`.
 
 The small CMake project under `experiments/pe_runtime/upstream` builds the upstream tool and its image, guest memory, unwind and log sources. The parent x86recomp graphics and runtime projects are outside this build. The Python adapter verifies the source revision, creates analysis seed files, reads compiled PE exports and captures the upstream report. For the leaf, a clean report and exactly one linked dispatch table entry are required. The runner verifies guest entry 42 and explicitly rejects the neighboring address. It uses no guest executable mapping.

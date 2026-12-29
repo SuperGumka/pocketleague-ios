@@ -20,6 +20,8 @@ app="$stage/Payload/PocketLeague.app"
 mkdir -p "$app"
 cp "$out/build/pocket_process_ios.app/pocket_process_ios" "$app/PocketLeague"
 cp "$reference/"{fixture.exe,fixture.dll,evaluation.json} "$app/"
+python -m scripts.runtime_manifest "$app" "$generated/table.cpp" --main fixture.exe \
+  --image fixture.exe=0x02000000 --image fixture.dll=0x04000000
 cp "$source_dir/LICENSE" "$app/X86RECOMP-LICENSE.txt"
 cp "$out/build/_deps/softfloat-src/COPYING.txt" "$app/SOFTFLOAT-LICENSE.txt"
 python -m scripts.ios_plist "$app/Info.plist" "$bundle"

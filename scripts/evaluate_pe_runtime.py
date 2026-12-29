@@ -49,11 +49,12 @@ def build_fixtures(out):
     library = out / "fixture.lib"
     subprocess.run([
         *ZIG, "c++", *target, "-shared", str(FIXTURES / "fixture_dll.cpp"),
+        str(FIXTURES / "fixture_exports.def"),
         "-Xlinker", "--out-implib", "-Xlinker", str(library), "-o", str(dll),
     ], check=True, timeout=180)
     app = out / "fixture.exe"
     build_artifact(app, [FIXTURES / "fixture_app.cpp", library], [
-        *ZIG, "c++", *target, "-fno-emulated-tls", FIXTURES / "fixture_app.cpp", library, "-lntdll", "-o", "{output}",
+        *ZIG, "c++", *target, "-fno-emulated-tls", "-fms-extensions", FIXTURES / "fixture_app.cpp", library, "-lntdll", "-o", "{output}",
     ])
     return leaf, app, dll
 
@@ -173,15 +174,17 @@ def write_symbols(directory, image):
         ordinal, functions, names, targets, strings, indexes = struct.unpack_from(
             "<6I", image.at_rva(rva, 40), 16
         )
-        if not 0 <= names <= functions <= 4096:
+        if not 0 <= functions <= 4096 or not 0 <= names <= 4096:
             raise ValueError("unsupported fixture export table size")
+        named = set()
         for i in range(names):
             slot, = struct.unpack("<H", image.at_rva(indexes + 2 * i, 2))
             if slot >= functions:
                 raise ValueError("fixture export ordinal out of range")
+            named.add(slot)
             target, = struct.unpack("<I", image.at_rva(targets + 4 * slot, 4))
             if rva <= target < rva + size:
-                raise ValueError("forwarded fixture exports are unsupported")
+                continue  # The runtime resolves the forwarder. The string contains no code.
             if not executable_target(image, target):
                 continue
             name_rva, = struct.unpack("<I", image.at_rva(strings + 4 * i, 4))
@@ -190,6 +193,10 @@ def write_symbols(directory, image):
             if not marker or not name or not all(32 < char < 127 for char in name):
                 raise ValueError("invalid fixture export name")
             rows.append(f"{image.image_base + target:x}\tfunc\t{ordinal + slot}\t{name.decode('ascii')}")
+        for slot in sorted(set(range(functions)) - named):
+            target, = struct.unpack("<I", image.at_rva(targets + 4 * slot, 4))
+            if target and not rva <= target < rva + size and executable_target(image, target):
+                rows.append(f"{image.image_base + target:x}\tfunc\t{ordinal + slot}\tordinal_{ordinal + slot}")
     (directory / "exports.tsv").write_text("\n".join(rows) + "\n", encoding="ascii")
 
 

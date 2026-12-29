@@ -13,7 +13,6 @@ PROCESS = ROOT / "experiments/pe_runtime"
 REGISTRATION = re.compile(r'^\s*HLE(64|_NAMED|_NAMED_X)?\(\s*"([^"]+)"\s*,\s*(?:"([^"]+)"|(\w+))', re.M)
 COM = re.compile(r'^METHOD\((\w+)\)', re.M)
 HOST_CASE = "fixture_app.cpp, native Windows service differential"
-IPHONE_PROCESS = "compact EXE and DLL on iPhone 13, build 11d5038"
 IPHONE_GRAPHICS = "graphical PE on iPhone 13, build 098bc44"
 
 
@@ -55,7 +54,10 @@ def annotations():
         "ContextPointers output and asynchronous hardware exceptions remain open.",
         [HOST_CASE], "native_oracle_passed", "pending_linked_run", "earlier_unwind_subset_only")
     add("kernel32.dll", "RaiseException", "Exception code, flags and up to 15 readable guest parameters", "Dispatches through the existing guest SEH machinery",
-        "End-to-end C/C++ dispatch and host-fault translation require independent differential tests.", [], "not_claimed", "not_claimed", "not_claimed")
+        "The fixture exercises one explicit software exception and a constant filter. Broader C/C++ dispatch and host-fault translation remain open.",
+        [HOST_CASE], "native_oracle_passed", "pending_linked_run", "pending")
+    add("ucrtbase.dll", "wcscmp", "Readable, terminated UTF-16 guest strings", "Signed lexicographic comparison result",
+        "Code-unit comparison. This operation does not perform Unicode collation.", [HOST_CASE], "native_oracle_passed", "pending_linked_run", "pending")
     add("xinput9_1_0.dll", "XInputGetState XInputGetCapabilities", "Controller slots 0–3 and exact writable guest output structures",
         "Populates slot 0 from GameController and returns disconnected for other valid slots",
         "iOS extended gamepad only. Vibration and remaining physical controls unverified.", [IPHONE_GRAPHICS], "not_claimed", "passed_on_iphone", "passed")

@@ -1,5 +1,7 @@
 # Status
 
+The runtime foundations increment adds validated PE mappings, signed module and export services, and Windows differential checks for memory, process, synchronization and unwind behavior. The prior graphical IPA remains the physical-device baseline. [Runtime readiness](docs/RUNTIME_COMPATIBILITY_READINESS.md), [API inventory](docs/WINDOWS_API_COVERAGE.md)
+
 The iPhone 13 integrated report and recording verified controller-driven guest camera motion and five guest-triggered clicks during rendering. The separate stress report passed ten graphical guest restarts in the same app session. Further controller coverage, lifecycle recovery, and sustained benchmarks await device evidence. [Integrated results](docs/INTEGRATED_RUNTIME.md), [Hosted IPA](https://github.com/SuperGumka/pocketleague-ios/actions/runs/52392198230/artifacts/18092972438)
 
 The first iPhone 13 report matched the expected Windows fixture hashes and failed before the PE entry when the app tried to reserve guest address space. The replacement layout rebases both images into a 256 MiB arena. Ubuntu matched sum 94 and all 24 Windows loader events in that layout, and both controlled failure paths passed. [Compact runtime checks](https://github.com/SuperGumka/pocketleague-ios/actions/runs/52324164454), [Full PE runtime evaluation](docs/FULL_PE_RUNTIME.md)

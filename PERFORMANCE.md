@@ -1,5 +1,7 @@
 # Performance
 
+The runtime foundations increment keeps the O2 A15 baseline. Compare it with the same fixture and benchmark configuration before selecting code-generation or runtime optimizations. [A15 runtime optimization](docs/A15_RUNTIME_OPTIMIZATION.md)
+
 The full-process x86recomp run generated 1,062 entries covering 67,473 instructions. The compact fixture matched the Windows result and loader events on iPhone 13 with iOS 27.3. The single run took 23.76 ms. Physical process footprint measured 6.49 MiB before and 8.85 MiB after the run. Thermal state was 0 at both samples. Peak footprint, startup time in isolation, and repeated execution remain unmeasured. [A15 measurement plan](docs/A15_OPTIMIZATION.md)
 
 The [DXGI presentation diagnostic](docs/DXGI_PRESENTATION.md) records accepted DXGI submissions and Metal display intervals separately for a short, paced color-clear fixture. On iPhone 13, the 10-second run recorded 97 successful `Present` calls and 96 positive Metal display timestamps; the 95 measured intervals had a 100.06 ms median and 103.05 ms mean. Thermal state remained 0 at both endpoints. The [A15 performance baseline](docs/A15_PERFORMANCE_BASELINE.md) tracks these separate diagnostics and the missing measurements for integrated guest rendering.

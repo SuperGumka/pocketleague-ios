@@ -1,5 +1,7 @@
 # Rocket League executable compatibility audit
 
+The [Win64 runtime readiness assessment](RUNTIME_COMPATIBILITY_READINESS.md) tracks new original differential fixtures and the remaining compatibility gates. The private title's reachability and behavior still require independent evidence.
+
 The [signed iOS model](PE_EXECUTION_BOUNDARY.md) records the current PE execution boundary and the reproducible startup fixture. Its physical iPhone result covers build-time linked synthetic code. General PE process loading remains unsupported.
 
 The compact x86recomp profile matched sum 94 and all 24 Windows loader events on iPhone 13 and passed both controlled failures. The separate graphical reference runs natively on Windows WARP. Its linked Linux execution entered the real PE and verified the worker's asset checksum. The private title's reached instructions, dependencies and services remain unknown. [Full PE runtime evaluation](FULL_PE_RUNTIME.md), [Graphical PE execution](FULL_GRAPHICAL_PE_EXECUTION.md)

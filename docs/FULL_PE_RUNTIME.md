@@ -1,5 +1,7 @@
 # Full PE runtime integration
 
+The signed process profile now has a [runtime manifest and module lifecycle](DYNAMIC_MODULE_RUNTIME.md). The host stress mode can reclaim a guest and launch another within the same process. [Restart results](RUNTIME_RESTART_VALIDATION.md)
+
 The evaluation builds an original Windows process and independent DLL, runs them under the native Windows loader as the reference, and submits the same source-built modules to the pinned x86recomp lifter. The compact profile ran the original PE entry on iPhone 13 and passed the normal and controlled failure modes. The [graphical PE milestone](FULL_GRAPHICAL_PE_EXECUTION.md) uses the same compact runtime.
 
 ## Experimental host process profile

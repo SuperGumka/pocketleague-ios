@@ -15,6 +15,7 @@ on:
       - 'scripts/evaluate_pe_runtime.py'
       - 'scripts/check_x86_process.py'
       - 'scripts/build_x86_process_ios.sh'
+      - 'scripts/runtime_manifest.py'
 
 permissions:
   contents: read

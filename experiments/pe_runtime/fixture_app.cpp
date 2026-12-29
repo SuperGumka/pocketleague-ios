@@ -34,7 +34,8 @@ static bool module_services() {
     if (!loaded || GetModuleHandleW(L"FIXTURE.DLL") != loaded) return false;
     FARPROC named = GetProcAddress(loaded, "fixture_transform");
     FARPROC ordinal = GetProcAddress(loaded, MAKEINTRESOURCEA(1));
-    if (!named || named != ordinal || reinterpret_cast<int (*)(int)>(named)(3) != 14) return false;
+    FARPROC alias = GetProcAddress(loaded, "fixture_alias");
+    if (!named || named != ordinal || named != alias || reinterpret_cast<int (*)(int)>(named)(3) != 14) return false;
     HMODULE from_address = nullptr;
     if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
                             reinterpret_cast<LPCWSTR>(named), &from_address) || from_address != loaded) return false;
@@ -138,6 +139,18 @@ static __declspec(noinline) bool unwind_services() {
     return context.Rip && context.Rip != saved_pc && context.Rsp > saved_stack && frame >= saved_stack;
 }
 
+static __declspec(noinline) bool exception_services() {
+    constexpr DWORD code = 0xe0302027u;
+    volatile DWORD caught = 0;
+    __try {
+        const ULONG_PTR argument = 42;
+        RaiseException(code, 0, 1, &argument);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        caught = GetExceptionCode();
+    }
+    return caught == code;
+}
+
 int main() {
     if (constructor_value != 11 || process_callbacks != 1 || thread_value != 7) return 1;
     thread_value = 13;
@@ -179,6 +192,7 @@ int main() {
     if (!process_environment()) return 10;
     if (!synchronization_services()) return 11;
     if (!unwind_services()) return 12;
+    if (!exception_services()) return 13;
     std::puts("{\"constructor\":11,\"dll\":true,\"tls_process\":1,\"tls_thread\":1,"
               "\"main_tls\":13,\"worker_exit\":0,\"sum\":94,\"score\":47}");
     return 0;

@@ -1,5 +1,7 @@
 # Integrated graphical runtime
 
+For changes after the device-verified integration build, see the [Win64 runtime architecture](WINDOWS_RUNTIME_ARCHITECTURE.md) and [verification status](RUNTIME_COMPATIBILITY_READINESS.md).
+
 Build `098bc44` passed hosted Windows WARP, Linux x64 and Linux ARM64 checks and produced an ARM64 iPhoneOS IPA on the `macos-26` runner with Xcode 26.6. Package verification matched the compiled guest entry, all embedded asset hashes, and the 32 MiB streaming fixture. [Download the verified integrated IPA](https://github.com/SuperGumka/pocketleague-ios/actions/runs/52392198230/artifacts/18092972438)
 
 ## iPhone 13 results

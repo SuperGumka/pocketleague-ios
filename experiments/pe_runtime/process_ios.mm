@@ -42,38 +42,68 @@ void record(void*, const char* text, size_t size) {
 
 NSDictionary* runFixture(NSString* mode) {
     NSBundle* bundle = NSBundle.mainBundle;
-    NSString* exe = [bundle pathForResource:@"fixture" ofType:@"exe"];
-    NSString* dll = [bundle pathForResource:@"fixture" ofType:@"dll"];
     NSString* manifest = [bundle pathForResource:@"evaluation" ofType:@"json"];
     NSData* metadata = manifest ? [NSData dataWithContentsOfFile:manifest] : nil;
     NSDictionary* reference = metadata ? [NSJSONSerialization JSONObjectWithData:metadata options:0 error:nullptr] : nil;
-    NSString* exeHash = exe ? digest([NSData dataWithContentsOfFile:exe]) : @"";
-    NSString* dllHash = dll ? digest([NSData dataWithContentsOfFile:dll]) : @"";
+    NSString* runtimePath = [bundle pathForResource:@"runtime-manifest" ofType:@"json"];
+    NSData* runtimeData = runtimePath ? [NSData dataWithContentsOfFile:runtimePath] : nil;
+    NSDictionary* runtime = runtimeData ? [NSJSONSerialization JSONObjectWithData:runtimeData options:0 error:nullptr] : nil;
     NSMutableDictionary* report = [@{
         @"schema_version": @1, @"mode": mode, @"status": @"failed",
         @"source_revision": [bundle objectForInfoDictionaryKey:@"PocketSourceRevision"],
         @"x86recomp_revision": [bundle objectForInfoDictionaryKey:@"PocketX86recompRevision"],
         @"recovered_entry_count": [bundle objectForInfoDictionaryKey:@"PocketRecoveredEntryCount"],
         @"ios_version": NSProcessInfo.processInfo.operatingSystemVersionString,
-        @"expected_sum": @94, @"exe_sha256": exeHash, @"dll_sha256": dllHash,
+        @"expected_sum": @94,
         @"jit_used": @NO, @"fallback_used": @NO,
     } mutableCopy];
-    if (!exeHash.length || !dllHash.length || ![exeHash isEqual:reference[@"images"][@"fixture.exe"][@"sha256"]] ||
-        ![dllHash isEqual:reference[@"images"][@"fixture.dll"][@"sha256"]]) {
-        report[@"error"] = @"The fixture files do not match the Windows reference.";
+    if (![runtime[@"schema_version"] isEqual:@1] || ![runtime[@"profile"] isEqual:@"x86_64-static-compact"] ||
+        ![runtime[@"guest_arena_bytes"] isEqual:@(1ull << recomp::kArenaBits64)] ||
+        ![runtime[@"filesystem"][@"host_install"] isEqual:@"bundle_resources"] ||
+        ![runtime[@"modules"] isKindOfClass:NSArray.class] || ![runtime[@"exe"] isKindOfClass:NSDictionary.class] ||
+        ![runtime[@"app_id"] length] || ![runtime[@"filesystem"][@"guest_install"] length]) {
+        report[@"error"] = @"Invalid signed runtime manifest.";
         return report;
     }
+    recomp::GameConfig config{};
+    config.id = [runtime[@"app_id"] UTF8String];
+    config.guest_dir = [runtime[@"filesystem"][@"guest_install"] UTF8String];
+    NSMutableDictionary* identities = [NSMutableDictionary dictionary];
+    NSMutableSet* bases = [NSMutableSet set];
+    NSString* exe = nil;
+    NSArray* images = [@[runtime[@"exe"]] arrayByAddingObjectsFromArray:runtime[@"modules"]];
+    for (NSDictionary* image in images) {
+        NSString* file = image[@"file"];
+        const auto base = [image[@"guest_base"] unsignedLongLongValue];
+        const BOOL isMain = image == runtime[@"exe"];
+        if (!file.length || ![file isEqualToString:file.lastPathComponent] ||
+            ![file.pathExtension isEqual:(isMain ? @"exe" : @"dll")] || !base || (base & 0xFFFF) ||
+            base >= (1ull << recomp::kArenaBits64) || [bases containsObject:@(base)] || identities[file]) {
+            report[@"error"] = @"Invalid signed runtime image mapping.";
+            return report;
+        }
+        NSString* path = [bundle.resourcePath stringByAppendingPathComponent:file];
+        NSString* sha = digest([NSData dataWithContentsOfFile:path]);
+        if (!sha.length || ![sha isEqual:image[@"sha256"]] || ![sha isEqual:reference[@"images"][file][@"sha256"]]) {
+            report[@"error"] = @"The fixture files do not match the Windows reference.";
+            return report;
+        }
+        identities[file] = sha;
+        [bases addObject:@(base)];
+        if (isMain) {
+            exe = path;
+            config.exe_name = file.UTF8String;
+            config.exe_base = base;
+            report[@"exe_sha256"] = sha;
+        } else config.lifted_dlls.push_back({file.UTF8String, base});
+    }
+    report[@"image_sha256"] = identities;
+    report[@"dll_sha256"] = identities[@"fixture.dll"];
 
     NSProcessInfo* process = NSProcessInfo.processInfo;
     report[@"footprint_before_bytes"] = footprint();
     report[@"thermal_state_before"] = @(process.thermalState);
     NSTimeInterval start = process.systemUptime;
-    recomp::GameConfig config{};
-    config.id = "pocketleague-fixture";
-    config.guest_dir = "C:\\PocketFixture";
-    config.exe_name = "fixture.exe";
-    config.exe_base = recomp::kPocketExeBase;
-    config.lifted_dlls.push_back({"fixture.dll", recomp::kPocketDllBase});
     config.static_startup = true;
     config.reject_initialization = [mode isEqualToString:@"reject-init"];
     config.reject_worker = [mode isEqualToString:@"reject-thread"];

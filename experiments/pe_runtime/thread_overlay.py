@@ -73,4 +73,19 @@ HLE64("kernel32.dll", CreateMutexW, 3) { return CreateGuestMutex(c, true); }
     for (uint32_t i = 0; i < n; i++)""")
     replace("hle/hle.cpp", "  if (gaddr data = DataAddress(n, name)) return data;", """  if (n == "ntdll.dll" && (name == "RtlCaptureContext" || name == "RtlLookupFunctionEntry" || name == "RtlVirtualUnwind"))
     n = "kernel32.dll";
+  if (n == "ntdll.dll" && name == "__C_specific_handler") n = "vcruntime140.dll";
   if (gaddr data = DataAddress(n, name)) return data;""")
+    replace("hle/ucrt.cpp", 'HLE64("ucrtbase.dll", iscntrl, kCdecl)', """HLE64("ucrtbase.dll", wcscmp, kCdecl) {
+  gaddr left = Arg(c, 0), right = Arg(c, 1);
+  for (;;) {
+    if (!GuestRange(left, 2, Prot::R) || !GuestRange(right, 2, Prot::R))
+      FatalF("wcscmp reached an inaccessible Win64 UTF-16 string");
+    const uint16_t a = Rd16(left), b = Rd16(right);
+    if (a != b) return uint32_t(a < b ? -1 : 1);
+    if (!a) return 0;
+    left += 2;
+    right += 2;
+  }
+}
+
+HLE64("ucrtbase.dll", iscntrl, kCdecl)""")

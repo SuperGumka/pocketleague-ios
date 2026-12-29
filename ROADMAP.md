@@ -1,5 +1,9 @@
 # Roadmap
 
+- [ ] Verify the new Win64 loader, memory, synchronization and exception fixture on iPhone 13.
+- [ ] Extend the signed module runtime to handle delay imports and late dependencies with TLS, using differential tests.
+- [ ] Validate the existing lifecycle and sustained-performance modes before broader optimization.
+
 ## Milestone 1 · Synthetic execution and graphics
 
 - [x] Establish the AOT workspace and evaluate candidate repos at pinned revisions.

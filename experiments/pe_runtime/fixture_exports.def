@@ -1,0 +1,4 @@
+LIBRARY fixture
+EXPORTS
+    fixture_transform @1
+    fixture_alias=fixture.fixture_transform @2

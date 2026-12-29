@@ -3,6 +3,7 @@
   "source_revision": "d2f43f7458794c269fab0fb319bc78f104f19e73",
   "scope": "Local Epic Games PC executable and working tree synthetic fixture",
   "launch_attempted": false,
+  "windows_runtime_inventory": "WINDOWS_API_COVERAGE.json",
   "experimental_graphical_fixture": {
     "native_windows": "WARP ran 12 reference frames with 24 indexed draws, a checked scene pixel, and worker-loaded external assets.",
     "linked_linux": "x64 and ARM64 ran the original entry, matched the worker's asset checksum, rejected a missing texture, created a guest window and verified the D3D11 device and swap-chain request. The request needs a DXMT surface binding.",
